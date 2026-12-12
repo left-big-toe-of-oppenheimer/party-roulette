@@ -9,6 +9,7 @@ pub mod coin_rush;
 pub mod color_liar;
 pub mod draw_vote;
 pub mod fake_news;
+pub mod goal_rush;
 pub mod higher_lower;
 pub mod king_hill;
 pub mod laser_arena;
@@ -20,7 +21,9 @@ pub mod most_likely;
 pub mod quick_math;
 pub mod red_light;
 pub mod shake_off;
+pub mod spotlight_stealth;
 pub mod tron_arena;
+pub mod unique_bid;
 pub mod zombie_tag;
 
 use crate::net::PlayerId;
@@ -137,6 +140,8 @@ pub enum MicrogameKind {
     LaserSweep,
     BrickBrawl,
     LavaTiles,
+    GoalRush,
+    SpotlightStealth,
     RedLight,
     MostLikely,
     FakeNews,
@@ -144,6 +149,7 @@ pub enum MicrogameKind {
     QuickMath,
     MemoryFlash,
     HigherLower,
+    UniqueBid,
     BlindTimer,
     DrawVote,
     ShakeOff,
@@ -163,6 +169,8 @@ impl MicrogameKind {
             Self::LaserSweep,
             Self::BrickBrawl,
             Self::LavaTiles,
+            Self::GoalRush,
+            Self::SpotlightStealth,
             Self::RedLight,
             Self::MostLikely,
             Self::FakeNews,
@@ -170,6 +178,7 @@ impl MicrogameKind {
             Self::QuickMath,
             Self::MemoryFlash,
             Self::HigherLower,
+            Self::UniqueBid,
             Self::BlindTimer,
             Self::DrawVote,
             Self::ShakeOff,
@@ -189,6 +198,8 @@ impl MicrogameKind {
             Self::LaserSweep => "LASER SWEEP",
             Self::BrickBrawl => "BRICK BRAWL",
             Self::LavaTiles => "FLOOR IS LAVA",
+            Self::GoalRush => "GOAL RUSH",
+            Self::SpotlightStealth => "VAULT HEIST",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
             Self::MostLikely => "WHO'S MOST LIKELY TO...",
             Self::FakeNews => "FAKE NEWS",
@@ -196,6 +207,7 @@ impl MicrogameKind {
             Self::QuickMath => "QUICK MATH",
             Self::MemoryFlash => "MEMORY FLASH",
             Self::HigherLower => "HIGHER OR LOWER",
+            Self::UniqueBid => "MIND AUCTION",
             Self::BlindTimer => "BLIND TIMER",
             Self::DrawVote => "DRAW & VOTE",
             Self::ShakeOff => "SHAKE OFF",
@@ -215,6 +227,8 @@ impl MicrogameKind {
             Self::LaserSweep => "Slip through sweeping laser walls — or PHASE! through them!",
             Self::BrickBrawl => "Deflect bouncing balls with your paddle to smash bricks!",
             Self::LavaTiles => "Stay off cracking yellow & red lava tiles — LEAP! over gaps!",
+            Self::GoalRush => "Steer & KICK! the soccer ball into the moving golden GOAL!",
+            Self::SpotlightStealth => "Steal cyan GEMs & hide on corner SAFE pads from searchlights!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
             Self::MostLikely => "Vote for the friend who fits the prompt best!",
             Self::FakeNews => "Write a convincing lie, then spot the real truth!",
@@ -222,6 +236,7 @@ impl MicrogameKind {
             Self::QuickMath => "Solve 5 rapid math puzzles — fastest correct tap wins!",
             Self::MemoryFlash => "Memorize the 5 flashing colors & tap them back in order!",
             Self::HigherLower => "Bet whether the next 1-100 number is Higher or Lower!",
+            Self::UniqueBid => "Pick 1-4: lowest UNIQUE number wins, duplicates cancel out!",
             Self::BlindTimer => "Hold & release at the exact target time with no clock!",
             Self::DrawVote => "Sketch the prompt on your phone, then vote for the best art!",
             Self::ShakeOff => "Shake your phone (or mash the button) as fast as you can!",
@@ -241,6 +256,8 @@ impl MicrogameKind {
             Self::LaserSweep => Box::new(laser_sweep::LaserSweep::new()),
             Self::BrickBrawl => Box::new(brick_brawl::BrickBrawl::new()),
             Self::LavaTiles => Box::new(lava_tiles::LavaTiles::new()),
+            Self::GoalRush => Box::new(goal_rush::GoalRush::new()),
+            Self::SpotlightStealth => Box::new(spotlight_stealth::SpotlightStealth::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
             Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
             Self::FakeNews => Box::new(fake_news::FakeNews::new()),
@@ -248,6 +265,7 @@ impl MicrogameKind {
             Self::QuickMath => Box::new(quick_math::QuickMath::new()),
             Self::MemoryFlash => Box::new(memory_flash::MemoryFlash::new()),
             Self::HigherLower => Box::new(higher_lower::HigherLower::new()),
+            Self::UniqueBid => Box::new(unique_bid::UniqueBid::new()),
             Self::BlindTimer => Box::new(blind_timer::BlindTimer::new()),
             Self::DrawVote => Box::new(draw_vote::DrawVote::new()),
             Self::ShakeOff => Box::new(shake_off::ShakeOff::new()),
