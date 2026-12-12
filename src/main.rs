@@ -207,7 +207,7 @@ fn lobby_input(
         rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
     }
     if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::Equal) {
-        rounds.total_rounds = (rounds.total_rounds + 1).min(18);
+        rounds.total_rounds = (rounds.total_rounds + 1).min(21);
     }
     if keys.just_pressed(KeyCode::KeyC) {
         players.remove_offline();

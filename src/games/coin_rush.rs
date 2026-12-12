@@ -324,6 +324,7 @@ impl Microgame for CoinRush {
                 bg_rgb: (0.06, 0.07, 0.12),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }

@@ -3,6 +3,7 @@
 
 pub mod blind_timer;
 pub mod bomb_pass;
+pub mod brick_brawl;
 pub mod bumper_arena;
 pub mod coin_rush;
 pub mod color_liar;
@@ -11,6 +12,8 @@ pub mod fake_news;
 pub mod higher_lower;
 pub mod king_hill;
 pub mod laser_arena;
+pub mod laser_sweep;
+pub mod lava_tiles;
 pub mod memory_flash;
 pub mod meteor_dodge;
 pub mod most_likely;
@@ -55,6 +58,20 @@ pub struct ArenaEntity {
     pub border_rgb: Option<(f32, f32, f32)>,
 }
 
+/// One 2D rectangular shape rendered inside a real-time arena (walls, bricks, paddles, tiles).
+#[derive(Debug, Clone)]
+pub struct ArenaRect {
+    /// Center coordinates in 0.0..=1.0 arena space.
+    pub x: f32,
+    pub y: f32,
+    /// Width and height in 0.0..=1.0 arena space.
+    pub w: f32,
+    pub h: f32,
+    pub rgb: (f32, f32, f32),
+    pub border_rgb: Option<(f32, f32, f32)>,
+    pub label: Option<String>,
+}
+
 /// Live 2D graphical playfield rendered on the TV for arcade microgames.
 #[derive(Debug, Clone)]
 pub struct TvArena {
@@ -62,6 +79,8 @@ pub struct TvArena {
     /// Optional safe-zone circle centered at (0.5, 0.5) with radius in 0.0..=0.5.
     pub ring_radius: Option<f32>,
     pub ring_rgb: (f32, f32, f32),
+    /// 2D rectangular geometry drawn behind circular entities (tiles, bricks, laser walls, paddles).
+    pub rects: Vec<ArenaRect>,
     pub entities: Vec<ArenaEntity>,
 }
 
@@ -115,6 +134,9 @@ pub enum MicrogameKind {
     TronArena,
     CoinRush,
     ZombieTag,
+    LaserSweep,
+    BrickBrawl,
+    LavaTiles,
     RedLight,
     MostLikely,
     FakeNews,
@@ -138,6 +160,9 @@ impl MicrogameKind {
             Self::TronArena,
             Self::CoinRush,
             Self::ZombieTag,
+            Self::LaserSweep,
+            Self::BrickBrawl,
+            Self::LavaTiles,
             Self::RedLight,
             Self::MostLikely,
             Self::FakeNews,
@@ -161,6 +186,9 @@ impl MicrogameKind {
             Self::TronArena => "SNAKE ARENA",
             Self::CoinRush => "COIN RUSH",
             Self::ZombieTag => "ZOMBIE TAG",
+            Self::LaserSweep => "LASER SWEEP",
+            Self::BrickBrawl => "BRICK BRAWL",
+            Self::LavaTiles => "FLOOR IS LAVA",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
             Self::MostLikely => "WHO'S MOST LIKELY TO...",
             Self::FakeNews => "FAKE NEWS",
@@ -184,6 +212,9 @@ impl MicrogameKind {
             Self::TronArena => "Leave a neon trail & cut off rivals — don't crash!",
             Self::CoinRush => "Grab coins & ruby gems — dash into rivals to STEAL!",
             Self::ZombieTag => "Run from the green zombies — or hunt humans if infected!",
+            Self::LaserSweep => "Slip through sweeping laser walls — or PHASE! through them!",
+            Self::BrickBrawl => "Deflect bouncing balls with your paddle to smash bricks!",
+            Self::LavaTiles => "Stay off cracking yellow & red lava tiles — LEAP! over gaps!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
             Self::MostLikely => "Vote for the friend who fits the prompt best!",
             Self::FakeNews => "Write a convincing lie, then spot the real truth!",
@@ -207,6 +238,9 @@ impl MicrogameKind {
             Self::TronArena => Box::new(tron_arena::TronArena::new()),
             Self::CoinRush => Box::new(coin_rush::CoinRush::new()),
             Self::ZombieTag => Box::new(zombie_tag::ZombieTag::new()),
+            Self::LaserSweep => Box::new(laser_sweep::LaserSweep::new()),
+            Self::BrickBrawl => Box::new(brick_brawl::BrickBrawl::new()),
+            Self::LavaTiles => Box::new(lava_tiles::LavaTiles::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
             Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
             Self::FakeNews => Box::new(fake_news::FakeNews::new()),

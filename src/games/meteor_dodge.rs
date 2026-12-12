@@ -383,6 +383,7 @@ impl Microgame for MeteorDodge {
                 bg_rgb: (0.04, 0.04, 0.10),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }

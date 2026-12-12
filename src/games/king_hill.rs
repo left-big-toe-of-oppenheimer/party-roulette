@@ -272,6 +272,7 @@ impl Microgame for KingHill {
                 bg_rgb: (0.07, 0.08, 0.13),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }

@@ -880,6 +880,44 @@ pub fn update_playing_ui(
                     ));
                 }
 
+                // 2D rectangular geometry layer (tiles, bricks, laser walls, paddles)
+                for r in &arena.rects {
+                    let left = (r.x - r.w * 0.5) * 100.0;
+                    let top = (r.y - r.h * 0.5) * 100.0;
+                    let border_px = if r.border_rgb.is_some() { 2.0 } else { 0.0 };
+                    let border_col = r
+                        .border_rgb
+                        .map(|(br, bg, bb)| Color::srgb(br, bg, bb))
+                        .unwrap_or(Color::NONE);
+
+                    canvas
+                        .spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Percent(left),
+                                top: Val::Percent(top),
+                                width: Val::Percent(r.w * 100.0),
+                                height: Val::Percent(r.h * 100.0),
+                                border: UiRect::all(Val::Px(border_px)),
+                                border_radius: BorderRadius::all(Val::Px(5.0)),
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..default()
+                            },
+                            BorderColor::all(border_col),
+                            BackgroundColor(Color::srgb(r.rgb.0, r.rgb.1, r.rgb.2)),
+                        ))
+                        .with_children(|rect_node| {
+                            if let Some(label) = &r.label {
+                                rect_node.spawn((
+                                    Text::new(label.clone()),
+                                    font_vh(1.8),
+                                    TextColor(Color::WHITE),
+                                ));
+                            }
+                        });
+                }
+
                 // Entities (avatars, stars, meteors, warning markers)
                 for e in &arena.entities {
                     let diam = e.radius * 200.0;

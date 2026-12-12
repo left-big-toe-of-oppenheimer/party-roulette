@@ -340,6 +340,7 @@ impl Microgame for BumperArena {
                 bg_rgb: (0.05, 0.06, 0.11),
                 ring_radius: Some(self.ring_radius),
                 ring_rgb: (0.16, 0.20, 0.34),
+                rects: Vec::new(),
                 entities,
             }),
         }

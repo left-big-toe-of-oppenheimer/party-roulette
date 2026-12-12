@@ -311,6 +311,7 @@ impl Microgame for LaserArena {
                 bg_rgb: (0.05, 0.07, 0.12),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }

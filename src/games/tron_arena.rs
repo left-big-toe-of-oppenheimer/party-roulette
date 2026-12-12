@@ -302,6 +302,7 @@ impl Microgame for TronArena {
                 bg_rgb: (0.04, 0.05, 0.09),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }

@@ -319,6 +319,7 @@ impl Microgame for ZombieTag {
                 bg_rgb: (0.05, 0.08, 0.06),
                 ring_radius: None,
                 ring_rgb: (0.0, 0.0, 0.0),
+                rects: Vec::new(),
                 entities,
             }),
         }
