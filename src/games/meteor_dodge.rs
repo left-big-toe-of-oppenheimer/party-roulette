@@ -320,7 +320,7 @@ impl Microgame for MeteorDodge {
                 y: s.y,
                 radius: STAR_RADIUS,
                 rgb: (0.98, 0.84, 0.14),
-                label: Some("★".to_string()),
+                label: Some("*".to_string()),
                 is_circle: false,
                 border_rgb: Some((1.0, 0.96, 0.65)),
             });
@@ -361,7 +361,7 @@ impl Microgame for MeteorDodge {
                 y: p.y,
                 radius: PLAYER_RADIUS,
                 rgb: p.rgb,
-                label: Some(format!("{} ({}★)", p.name, p.stars)),
+                label: Some(format!("{} (*{})", p.name, p.stars)),
                 is_circle: true,
                 border_rgb: Some(if p.dash_active > 0.0 {
                     (0.98, 0.85, 0.20)
@@ -374,7 +374,7 @@ impl Microgame for MeteorDodge {
         let alive = self.alive_count();
         TvView {
             headline: "METEOR DODGE".to_string(),
-            subtext: format!("Dodge red meteors & grab ★ stars (+25 pts)!  ({alive} alive)"),
+            subtext: format!("Dodge red meteors & grab gold stars (+25 pts)!  ({alive} alive)"),
             banner_rgb: (0.24, 0.12, 0.36),
             spotlight: None,
             entries: Vec::new(),

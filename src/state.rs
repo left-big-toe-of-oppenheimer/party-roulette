@@ -215,6 +215,14 @@ impl Players {
         }
     }
 
+    pub fn remove_offline(&mut self) {
+        let before = self.list.len();
+        self.list.retain(|p| p.connected);
+        if self.list.len() != before {
+            self.version = self.version.wrapping_add(1);
+        }
+    }
+
     pub fn connected_count(&self) -> usize {
         self.list.iter().filter(|p| p.connected).count()
     }
@@ -365,7 +373,7 @@ pub fn compute_awards(players: &[Player]) -> Vec<Award> {
         awards.push(Award {
             title: "HUMAN PAINT MIXER",
             winner_name: best.name.clone(),
-            detail: format!("{:.0}⚡ shake energy", best.stats.shake_energy * 10.0),
+            detail: format!("{:.0} PWR shake energy", best.stats.shake_energy * 10.0),
             color_idx: best.color_idx,
         });
     }

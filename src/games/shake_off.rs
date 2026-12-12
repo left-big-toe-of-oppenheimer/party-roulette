@@ -119,9 +119,9 @@ impl Microgame for ShakeOff {
                     name: p.name.clone(),
                     color_rgb: p.color_rgb,
                     status: if active {
-                        format!("{:.0}⚡  SHAKING!", e * 10.0)
+                        format!("{:.0} PWR  SHAKING!", e * 10.0)
                     } else {
-                        format!("{:.0}⚡", e * 10.0)
+                        format!("{:.0} PWR", e * 10.0)
                     },
                     progress: (e / max_seen).clamp(0.0, 1.0),
                     active,

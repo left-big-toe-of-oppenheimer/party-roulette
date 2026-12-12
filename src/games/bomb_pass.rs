@@ -316,7 +316,7 @@ impl Microgame for BombPass {
                 y: blast.y,
                 radius: 0.05 + expand * 0.14,
                 rgb: (0.98, 0.42, 0.12),
-                label: Some("💥".to_string()),
+                label: Some("BOOM!".to_string()),
                 is_circle: true,
                 border_rgb: Some((1.0, 0.90, 0.25)),
             });

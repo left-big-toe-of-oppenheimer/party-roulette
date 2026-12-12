@@ -207,7 +207,10 @@ fn lobby_input(
         rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
     }
     if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::Equal) {
-        rounds.total_rounds = (rounds.total_rounds + 1).min(15);
+        rounds.total_rounds = (rounds.total_rounds + 1).min(18);
+    }
+    if keys.just_pressed(KeyCode::KeyC) {
+        players.remove_offline();
     }
 
     if !keys.just_pressed(KeyCode::Space) {
@@ -235,11 +238,12 @@ fn on_enter_intro(mut rounds: ResMut<RoundManager>, mut outbox: ResMut<Outbox>) 
 
 fn tick_intro(
     time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut rounds: ResMut<RoundManager>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     rounds.phase_timer -= time.delta_secs();
-    if rounds.phase_timer <= 0.0 {
+    if rounds.phase_timer <= 0.0 || keys.just_pressed(KeyCode::Space) {
         next_state.set(GameState::Playing);
     }
 }

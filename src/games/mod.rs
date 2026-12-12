@@ -4,9 +4,11 @@
 pub mod blind_timer;
 pub mod bomb_pass;
 pub mod bumper_arena;
+pub mod coin_rush;
 pub mod color_liar;
 pub mod draw_vote;
 pub mod fake_news;
+pub mod higher_lower;
 pub mod king_hill;
 pub mod laser_arena;
 pub mod memory_flash;
@@ -16,6 +18,7 @@ pub mod quick_math;
 pub mod red_light;
 pub mod shake_off;
 pub mod tron_arena;
+pub mod zombie_tag;
 
 use crate::net::PlayerId;
 use crate::state::{Outbox, PlayerSnapshot};
@@ -110,12 +113,15 @@ pub enum MicrogameKind {
     LaserArena,
     KingHill,
     TronArena,
+    CoinRush,
+    ZombieTag,
     RedLight,
     MostLikely,
     FakeNews,
     ColorLiar,
     QuickMath,
     MemoryFlash,
+    HigherLower,
     BlindTimer,
     DrawVote,
     ShakeOff,
@@ -130,12 +136,15 @@ impl MicrogameKind {
             Self::LaserArena,
             Self::KingHill,
             Self::TronArena,
+            Self::CoinRush,
+            Self::ZombieTag,
             Self::RedLight,
             Self::MostLikely,
             Self::FakeNews,
             Self::ColorLiar,
             Self::QuickMath,
             Self::MemoryFlash,
+            Self::HigherLower,
             Self::BlindTimer,
             Self::DrawVote,
             Self::ShakeOff,
@@ -150,12 +159,15 @@ impl MicrogameKind {
             Self::LaserArena => "LASER ARENA",
             Self::KingHill => "KING OF THE HILL",
             Self::TronArena => "SNAKE ARENA",
+            Self::CoinRush => "COIN RUSH",
+            Self::ZombieTag => "ZOMBIE TAG",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
             Self::MostLikely => "WHO'S MOST LIKELY TO...",
             Self::FakeNews => "FAKE NEWS",
             Self::ColorLiar => "COLOR LIAR",
             Self::QuickMath => "QUICK MATH",
             Self::MemoryFlash => "MEMORY FLASH",
+            Self::HigherLower => "HIGHER OR LOWER",
             Self::BlindTimer => "BLIND TIMER",
             Self::DrawVote => "DRAW & VOTE",
             Self::ShakeOff => "SHAKE OFF",
@@ -170,12 +182,15 @@ impl MicrogameKind {
             Self::LaserArena => "Aim with the stick & FIRE! Duck behind pillars for cover!",
             Self::KingHill => "Hold the moving golden Crown Zone & SHOVE rivals out!",
             Self::TronArena => "Leave a neon trail & cut off rivals — don't crash!",
+            Self::CoinRush => "Grab coins & ruby gems — dash into rivals to STEAL!",
+            Self::ZombieTag => "Run from the green zombies — or hunt humans if infected!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
             Self::MostLikely => "Vote for the friend who fits the prompt best!",
             Self::FakeNews => "Write a convincing lie, then spot the real truth!",
             Self::ColorLiar => "Tap the INK COLOR of the word — ignore what it says!",
             Self::QuickMath => "Solve 5 rapid math puzzles — fastest correct tap wins!",
             Self::MemoryFlash => "Memorize the 5 flashing colors & tap them back in order!",
+            Self::HigherLower => "Bet whether the next 1-100 number is Higher or Lower!",
             Self::BlindTimer => "Hold & release at the exact target time with no clock!",
             Self::DrawVote => "Sketch the prompt on your phone, then vote for the best art!",
             Self::ShakeOff => "Shake your phone (or mash the button) as fast as you can!",
@@ -190,12 +205,15 @@ impl MicrogameKind {
             Self::LaserArena => Box::new(laser_arena::LaserArena::new()),
             Self::KingHill => Box::new(king_hill::KingHill::new()),
             Self::TronArena => Box::new(tron_arena::TronArena::new()),
+            Self::CoinRush => Box::new(coin_rush::CoinRush::new()),
+            Self::ZombieTag => Box::new(zombie_tag::ZombieTag::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
             Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
             Self::FakeNews => Box::new(fake_news::FakeNews::new()),
             Self::ColorLiar => Box::new(color_liar::ColorLiar::new()),
             Self::QuickMath => Box::new(quick_math::QuickMath::new()),
             Self::MemoryFlash => Box::new(memory_flash::MemoryFlash::new()),
+            Self::HigherLower => Box::new(higher_lower::HigherLower::new()),
             Self::BlindTimer => Box::new(blind_timer::BlindTimer::new()),
             Self::DrawVote => Box::new(draw_vote::DrawVote::new()),
             Self::ShakeOff => Box::new(shake_off::ShakeOff::new()),

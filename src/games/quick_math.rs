@@ -72,7 +72,7 @@ impl QuickMath {
             _ => {
                 let a = rng.random_range(3..=12);
                 let b = rng.random_range(3..=9);
-                (format!("{a} × {b} = ?"), a * b)
+                (format!("{a} x {b} = ?"), a * b)
             }
         };
 
