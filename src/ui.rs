@@ -1,0 +1,1329 @@
+//! TV UI for every top-level GameState.
+//! Flat colors, big couch-readable text, QR code rendered as Bevy UI rects.
+
+use std::collections::HashMap;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::prelude::*;
+use qrcode::{Color as QrColor, QrCode};
+
+use crate::fx::{ParticleQueue, ScreenShake, ShakeRoot};
+use crate::net::JoinUrl;
+use crate::sfx::{SfxKind, SfxQueue};
+use crate::state::{
+    ActiveGame, GameState, Players, RoundManager, compute_awards, palette_color,
+};
+
+const BG_DARK: Color = Color::srgb(0.07, 0.07, 0.12);
+const PANEL_BG: Color = Color::srgb(0.12, 0.13, 0.20);
+const TEXT_PRIMARY: Color = Color::srgb(0.96, 0.96, 0.98);
+const TEXT_MUTED: Color = Color::srgb(0.68, 0.70, 0.78);
+const ACCENT_GOLD: Color = Color::srgb(0.95, 0.77, 0.06);
+
+#[derive(Component)]
+pub struct LobbyPlayerList;
+
+#[derive(Component)]
+pub struct LobbyHeaderCount;
+
+#[derive(Component)]
+pub struct LobbyStartHint;
+
+#[derive(Component)]
+pub struct IntroCountdownText;
+
+#[derive(Component)]
+pub struct PlayingBanner;
+
+#[derive(Component)]
+pub struct PlayingHeadlineText;
+
+#[derive(Component)]
+pub struct PlayingSubtextText;
+
+#[derive(Component)]
+pub struct PlayingTimerText;
+
+#[derive(Component)]
+pub struct PlayingSpotlightBox;
+
+#[derive(Component)]
+pub struct PlayingSpotlightText;
+
+#[derive(Component)]
+pub struct PlayingEntriesRoot;
+
+#[derive(Component)]
+pub struct PlayingGalleryRoot;
+
+#[derive(Component)]
+pub struct PlayingArenaRoot;
+
+#[derive(Component)]
+pub struct ResultsCountdownText;
+
+#[derive(Resource, Default)]
+pub struct LobbyUiState {
+    pub rendered_version: Option<u64>,
+    pub rendered_rounds: Option<usize>,
+    pub rendered_muted: Option<bool>,
+}
+
+/// Caches decoded PNG drawings as Bevy Image handles for the active Draw & Vote round.
+#[derive(Resource, Default)]
+pub struct DrawingImageCache {
+    pub handles: HashMap<String, Handle<Image>>,
+    pub last_banner_rgb: Option<(f32, f32, f32)>,
+    pub last_gallery_sig: Vec<(String, String, bool)>,
+}
+
+fn font_vh(vh: f32) -> TextFont {
+    TextFont::from_font_size(FontSize::Vh(vh))
+}
+
+fn full_screen_root(state: GameState) -> impl Bundle {
+    (
+        DespawnOnExit(state),
+        ShakeRoot,
+        UiTransform::IDENTITY,
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            padding: UiRect::all(Val::Vh(3.5)),
+            row_gap: Val::Vh(2.4),
+            ..default()
+        },
+        BackgroundColor(BG_DARK),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// LOBBY
+// ---------------------------------------------------------------------------
+
+pub fn spawn_lobby_ui(
+    mut commands: Commands,
+    join_url: Res<JoinUrl>,
+    mut lobby_ui: ResMut<LobbyUiState>,
+) {
+    lobby_ui.rendered_version = None;
+    lobby_ui.rendered_rounds = None;
+    lobby_ui.rendered_muted = None;
+    let qr_opt = QrCode::new(join_url.0.as_bytes()).ok();
+
+    commands.spawn(full_screen_root(GameState::Lobby)).with_children(|root| {
+        root.spawn((
+            Text::new("PARTY ROULETTE"),
+            font_vh(7.5),
+            TextColor(ACCENT_GOLD),
+            TextLayout::justify(Justify::Center),
+        ));
+
+        root.spawn(Node {
+            width: Val::Percent(92.0),
+            flex_grow: 1.0,
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceEvenly,
+            align_items: AlignItems::Center,
+            column_gap: Val::Vw(4.0),
+            ..default()
+        })
+        .with_children(|mid| {
+            // Left card: QR code + Join URL
+            mid.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    padding: UiRect::all(Val::Vh(3.0)),
+                    row_gap: Val::Vh(2.2),
+                    border_radius: BorderRadius::all(Val::Px(20.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+            ))
+            .with_children(|left| {
+                left.spawn((
+                    Text::new("SCAN TO JOIN"),
+                    font_vh(3.2),
+                    TextColor(TEXT_MUTED),
+                ));
+
+                if let Some(qr) = qr_opt {
+                    spawn_qr_grid(left, &qr);
+                } else {
+                    left.spawn((
+                        Text::new("(QR unavailable)"),
+                        font_vh(2.5),
+                        TextColor(TEXT_MUTED),
+                    ));
+                }
+
+                left.spawn((
+                    Text::new(join_url.0.clone()),
+                    font_vh(3.8),
+                    TextColor(TEXT_PRIMARY),
+                    TextLayout::justify(Justify::Center),
+                ));
+
+                left.spawn((
+                    Text::new("Same WiFi — open in your phone browser"),
+                    font_vh(2.1),
+                    TextColor(TEXT_MUTED),
+                ));
+            });
+
+            // Right card: Joined Players
+            mid.spawn((
+                Node {
+                    width: Val::Percent(48.0),
+                    height: Val::Percent(88.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Stretch,
+                    padding: UiRect::all(Val::Vh(3.0)),
+                    row_gap: Val::Vh(2.0),
+                    border_radius: BorderRadius::all(Val::Px(20.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+            ))
+            .with_children(|right| {
+                right.spawn((
+                    LobbyHeaderCount,
+                    Text::new("PLAYERS (0)"),
+                    font_vh(3.6),
+                    TextColor(TEXT_PRIMARY),
+                ));
+
+                right.spawn((
+                    LobbyPlayerList,
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_grow: 1.0,
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        align_content: AlignContent::FlexStart,
+                        row_gap: Val::Vh(1.6),
+                        column_gap: Val::Vw(1.2),
+                        ..default()
+                    },
+                ));
+            });
+        });
+
+        root.spawn((
+            LobbyStartHint,
+            Text::new("Waiting for players to join...   (F11: toggle fullscreen)"),
+            font_vh(3.0),
+            TextColor(TEXT_MUTED),
+            TextLayout::justify(Justify::Center),
+        ));
+    });
+}
+
+fn spawn_qr_grid(parent: &mut ChildSpawnerCommands, qr: &QrCode) {
+    let w = qr.width();
+    let colors = qr.to_colors();
+    let cell_px = (260.0 / (w as f32).max(1.0)).floor().max(4.0);
+    let side_px = cell_px * (w as f32);
+
+    parent
+        .spawn((
+            Node {
+                padding: UiRect::all(Val::Px(cell_px * 2.0)),
+                border_radius: BorderRadius::all(Val::Px(12.0)),
+                ..default()
+            },
+            BackgroundColor(Color::WHITE),
+        ))
+        .with_children(|frame| {
+            frame
+                .spawn(Node {
+                    display: Display::Grid,
+                    width: Val::Px(side_px),
+                    height: Val::Px(side_px),
+                    grid_template_columns: RepeatedGridTrack::px(w as u16, cell_px),
+                    grid_template_rows: RepeatedGridTrack::px(w as u16, cell_px),
+                    ..default()
+                })
+                .with_children(|grid| {
+                    for c in colors {
+                        let bg = match c {
+                            QrColor::Dark => Color::BLACK,
+                            QrColor::Light => Color::WHITE,
+                        };
+                        grid.spawn((
+                            Node {
+                                width: Val::Px(cell_px),
+                                height: Val::Px(cell_px),
+                                ..default()
+                            },
+                            BackgroundColor(bg),
+                        ));
+                    }
+                });
+        });
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn update_lobby_ui(
+    mut commands: Commands,
+    players: Res<Players>,
+    rounds: Res<RoundManager>,
+    sfx: Res<SfxQueue>,
+    mut lobby_ui: ResMut<LobbyUiState>,
+    list_q: Query<(Entity, Option<&Children>), With<LobbyPlayerList>>,
+    mut header_q: Query<&mut Text, (With<LobbyHeaderCount>, Without<LobbyStartHint>)>,
+    mut hint_q: Query<
+        (&mut Text, &mut TextColor),
+        (With<LobbyStartHint>, Without<LobbyHeaderCount>),
+    >,
+) {
+    let rounds_changed = lobby_ui.rendered_rounds != Some(rounds.total_rounds);
+    let mute_changed = lobby_ui.rendered_muted != Some(sfx.muted);
+    let players_changed = lobby_ui.rendered_version != Some(players.version);
+    if !players_changed && !rounds_changed && !mute_changed {
+        return;
+    }
+    lobby_ui.rendered_version = Some(players.version);
+    lobby_ui.rendered_rounds = Some(rounds.total_rounds);
+    lobby_ui.rendered_muted = Some(sfx.muted);
+
+    let connected = players.connected_count();
+    for mut text in &mut header_q {
+        text.0 = format!("PLAYERS ({connected})");
+    }
+
+    let mute_tag = if sfx.muted { "M: unmute" } else { "M: mute" };
+    let r = rounds.total_rounds;
+    for (mut text, mut color) in &mut hint_q {
+        if connected > 0 {
+            text.0 = format!(
+                "Press SPACE to start ({r} rounds, Left/Right to change)  |  F11: fullscreen  |  {mute_tag}"
+            );
+            color.0 = ACCENT_GOLD;
+        } else {
+            text.0 = format!(
+                "Waiting for players... ({r} rounds, Left/Right to change)  |  F11: fullscreen  |  {mute_tag}"
+            );
+            color.0 = TEXT_MUTED;
+        }
+    }
+
+    if !players_changed {
+        return;
+    }
+
+    let Ok((list_entity, children)) = list_q.single() else {
+        return;
+    };
+    if let Some(children) = children {
+        for child in children.iter() {
+            commands.entity(child).despawn();
+        }
+    }
+
+    commands.entity(list_entity).with_children(|list| {
+        if players.list.is_empty() {
+            list.spawn((
+                Text::new("No one here yet.\nScan the QR code with your phone!"),
+                font_vh(2.8),
+                TextColor(TEXT_MUTED),
+            ));
+            return;
+        }
+
+        for p in &players.list {
+            let mut badge_color = palette_color(p.color_idx);
+            let label = if p.connected {
+                p.name.clone()
+            } else {
+                badge_color = Color::srgb(0.28, 0.28, 0.34);
+                format!("{} (offline)", p.name)
+            };
+
+            list.spawn((
+                Node {
+                    padding: UiRect::axes(Val::Vw(1.8), Val::Vh(1.4)),
+                    border_radius: BorderRadius::all(Val::Px(14.0)),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(badge_color),
+            ))
+            .with_children(|pill| {
+                pill.spawn((Text::new(label), font_vh(3.2), TextColor(Color::WHITE)));
+            });
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// INTRO
+// ---------------------------------------------------------------------------
+
+pub fn spawn_intro_ui(
+    mut commands: Commands,
+    rounds: Res<RoundManager>,
+    mut shake: ResMut<ScreenShake>,
+    mut particles: ResMut<ParticleQueue>,
+    mut sfx: ResMut<SfxQueue>,
+) {
+    let title = rounds
+        .current_kind
+        .map(|k| k.name())
+        .unwrap_or("NEXT GAME");
+    let instructions = rounds
+        .current_kind
+        .map(|k| k.instructions())
+        .unwrap_or("Get ready!");
+    let round_label = format!("ROUND {} OF {}", rounds.round_index, rounds.total_rounds);
+    let chaos = rounds.current_modifier.banner();
+
+    if chaos.is_some() {
+        shake.kick(0.55);
+        particles.burst();
+        sfx.play(SfxKind::Boom);
+    } else {
+        sfx.play(SfxKind::Countdown);
+    }
+
+    commands.spawn(full_screen_root(GameState::Intro)).with_children(|root| {
+        root.spawn((
+            Text::new(round_label),
+            font_vh(3.6),
+            TextColor(TEXT_MUTED),
+        ));
+
+        root.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Vh(2.6),
+            ..default()
+        })
+        .with_children(|center| {
+            center.spawn((
+                Text::new(title),
+                font_vh(9.0),
+                TextColor(ACCENT_GOLD),
+                TextLayout::justify(Justify::Center),
+            ));
+            center.spawn((
+                Text::new(instructions),
+                font_vh(3.6),
+                TextColor(TEXT_PRIMARY),
+                TextLayout::justify(Justify::Center),
+            ));
+
+            if let Some((chaos_title, chaos_desc)) = chaos {
+                center
+                    .spawn((
+                        Node {
+                            margin: UiRect::top(Val::Vh(1.5)),
+                            padding: UiRect::axes(Val::Vw(3.0), Val::Vh(1.8)),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            row_gap: Val::Vh(0.6),
+                            border_radius: BorderRadius::all(Val::Px(18.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.58, 0.14, 0.44)),
+                    ))
+                    .with_children(|badge| {
+                        badge.spawn((
+                            Text::new(chaos_title),
+                            font_vh(3.8),
+                            TextColor(ACCENT_GOLD),
+                            TextLayout::justify(Justify::Center),
+                        ));
+                        badge.spawn((
+                            Text::new(chaos_desc),
+                            font_vh(2.6),
+                            TextColor(Color::WHITE),
+                            TextLayout::justify(Justify::Center),
+                        ));
+                    });
+            }
+        });
+
+        root.spawn((
+            IntroCountdownText,
+            Text::new("7"),
+            font_vh(9.0),
+            TextColor(Color::WHITE),
+        ));
+    });
+}
+
+pub fn update_intro_ui(
+    rounds: Res<RoundManager>,
+    mut q: Query<&mut Text, With<IntroCountdownText>>,
+) {
+    let secs = rounds.phase_timer.ceil().max(1.0) as i32;
+    for mut text in &mut q {
+        text.0 = format!("{secs}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PLAYING
+// ---------------------------------------------------------------------------
+
+pub fn spawn_playing_ui(mut commands: Commands, mut img_cache: ResMut<DrawingImageCache>) {
+    img_cache.handles.clear();
+    img_cache.last_banner_rgb = None;
+    img_cache.last_gallery_sig.clear();
+
+    commands.spawn(full_screen_root(GameState::Playing)).with_children(|root| {
+        // Top banner
+        root.spawn((
+            PlayingBanner,
+            Node {
+                width: Val::Percent(94.0),
+                padding: UiRect::axes(Val::Vw(2.6), Val::Vh(1.8)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                border_radius: BorderRadius::all(Val::Px(18.0)),
+                ..default()
+            },
+            BackgroundColor(PANEL_BG),
+        ))
+        .with_children(|banner| {
+            banner
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Vh(0.5),
+                    ..default()
+                })
+                .with_children(|left| {
+                    left.spawn((
+                        PlayingHeadlineText,
+                        Text::new(""),
+                        font_vh(4.8),
+                        TextColor(Color::WHITE),
+                    ));
+                    left.spawn((
+                        PlayingSubtextText,
+                        Text::new(""),
+                        font_vh(2.4),
+                        TextColor(TEXT_PRIMARY),
+                    ));
+                });
+
+            banner.spawn((
+                PlayingTimerText,
+                Text::new("10.0s"),
+                font_vh(5.4),
+                TextColor(ACCENT_GOLD),
+            ));
+        });
+
+        // Focal spotlight box (GREEN/RED light, Color Liar Stroop word, or Voting prompt)
+        root.spawn((
+            PlayingSpotlightBox,
+            Node {
+                width: Val::Percent(90.0),
+                min_height: Val::Vh(22.0),
+                padding: UiRect::axes(Val::Vw(3.5), Val::Vh(3.0)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(24.0)),
+                ..default()
+            },
+            BackgroundColor(PANEL_BG),
+        ))
+        .with_children(|spot| {
+            spot.spawn((
+                PlayingSpotlightText,
+                Text::new(""),
+                font_vh(8.0),
+                TextColor(Color::WHITE),
+                TextLayout::justify(Justify::Center),
+            ));
+        });
+
+        // Drawing gallery container (used by Draw & Vote)
+        root.spawn((
+            PlayingGalleryRoot,
+            Node {
+                display: Display::None,
+                width: Val::Percent(94.0),
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                column_gap: Val::Vw(2.5),
+                row_gap: Val::Vh(2.5),
+                ..default()
+            },
+        ));
+
+        // 2D graphical arena container (used by Bumper Arena & Meteor Dodge)
+        root.spawn((
+            PlayingArenaRoot,
+            Node {
+                display: Display::None,
+                width: Val::Vh(72.0),
+                height: Val::Vh(72.0),
+                border: UiRect::all(Val::Px(4.0)),
+                border_radius: BorderRadius::all(Val::Px(22.0)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BorderColor::all(Color::srgb(0.28, 0.34, 0.56)),
+            BackgroundColor(Color::srgb(0.05, 0.06, 0.11)),
+        ));
+
+        // Player bars container
+        root.spawn((
+            PlayingEntriesRoot,
+            Node {
+                width: Val::Percent(90.0),
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Vh(1.5),
+                ..default()
+            },
+        ));
+    });
+}
+
+#[derive(SystemParam)]
+pub struct PlayingFx<'w> {
+    images: ResMut<'w, Assets<Image>>,
+    img_cache: ResMut<'w, DrawingImageCache>,
+    shake: ResMut<'w, ScreenShake>,
+    sfx: ResMut<'w, SfxQueue>,
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn update_playing_ui(
+    mut commands: Commands,
+    active: Res<ActiveGame>,
+    players: Res<Players>,
+    rounds: Res<RoundManager>,
+    mut fx: PlayingFx,
+    mut banner_q: Query<
+        &mut BackgroundColor,
+        (
+            With<PlayingBanner>,
+            Without<PlayingSpotlightBox>,
+            Without<PlayingArenaRoot>,
+        ),
+    >,
+    mut headline_q: Query<
+        &mut Text,
+        (
+            With<PlayingHeadlineText>,
+            Without<PlayingSubtextText>,
+            Without<PlayingTimerText>,
+            Without<PlayingSpotlightText>,
+        ),
+    >,
+    mut subtext_q: Query<
+        &mut Text,
+        (
+            With<PlayingSubtextText>,
+            Without<PlayingHeadlineText>,
+            Without<PlayingTimerText>,
+            Without<PlayingSpotlightText>,
+        ),
+    >,
+    mut timer_q: Query<
+        &mut Text,
+        (
+            With<PlayingTimerText>,
+            Without<PlayingHeadlineText>,
+            Without<PlayingSubtextText>,
+            Without<PlayingSpotlightText>,
+        ),
+    >,
+    mut spot_box_q: Query<
+        (&mut Node, &mut BackgroundColor),
+        (
+            With<PlayingSpotlightBox>,
+            Without<PlayingBanner>,
+            Without<PlayingGalleryRoot>,
+            Without<PlayingEntriesRoot>,
+            Without<PlayingArenaRoot>,
+        ),
+    >,
+    mut spot_text_q: Query<
+        (&mut Text, &mut TextColor, &mut TextFont),
+        (
+            With<PlayingSpotlightText>,
+            Without<PlayingHeadlineText>,
+            Without<PlayingSubtextText>,
+            Without<PlayingTimerText>,
+        ),
+    >,
+    mut gallery_q: Query<
+        (Entity, &mut Node, Option<&Children>),
+        (
+            With<PlayingGalleryRoot>,
+            Without<PlayingSpotlightBox>,
+            Without<PlayingEntriesRoot>,
+            Without<PlayingArenaRoot>,
+        ),
+    >,
+    mut arena_q: Query<
+        (Entity, &mut Node, &mut BackgroundColor, Option<&Children>),
+        (
+            With<PlayingArenaRoot>,
+            Without<PlayingBanner>,
+            Without<PlayingSpotlightBox>,
+            Without<PlayingGalleryRoot>,
+            Without<PlayingEntriesRoot>,
+        ),
+    >,
+    mut entries_q: Query<
+        (Entity, &mut Node, Option<&Children>),
+        (
+            With<PlayingEntriesRoot>,
+            Without<PlayingSpotlightBox>,
+            Without<PlayingGalleryRoot>,
+            Without<PlayingArenaRoot>,
+        ),
+    >,
+) {
+    let Some(game) = active.game.as_ref() else {
+        return;
+    };
+    let view = game.tv_view(&players.snapshots());
+
+    // Kick screen shake + alert SFX on dramatic banner color changes (e.g. GREEN -> RED, BOMB BLAST).
+    if let Some(prev) = fx.img_cache.last_banner_rgb
+        && ((prev.0 - view.banner_rgb.0).abs() > 0.1
+            || (prev.1 - view.banner_rgb.1).abs() > 0.1
+            || (prev.2 - view.banner_rgb.2).abs() > 0.1)
+    {
+        fx.shake.kick(0.5);
+        fx.sfx.play(SfxKind::Alert);
+    }
+    fx.img_cache.last_banner_rgb = Some(view.banner_rgb);
+
+    for mut bg in &mut banner_q {
+        let (r, g, b) = view.banner_rgb;
+        bg.0 = Color::srgb(r, g, b);
+    }
+    for mut t in &mut headline_q {
+        t.0 = view.headline.clone();
+    }
+    for mut t in &mut subtext_q {
+        t.0 = view.subtext.clone();
+    }
+    for mut t in &mut timer_q {
+        t.0 = format!("{:.1}s", rounds.phase_timer.max(0.0));
+    }
+
+    if let Some(spot) = &view.spotlight {
+        for (mut node, mut bg) in &mut spot_box_q {
+            node.display = Display::Flex;
+            let (r, g, b) = spot.bg_rgb;
+            bg.0 = Color::srgb(r, g, b);
+        }
+        let vh = if spot.text.len() <= 10 {
+            11.0
+        } else if spot.text.len() <= 24 {
+            7.4
+        } else {
+            4.5
+        };
+        for (mut text, mut color, mut font) in &mut spot_text_q {
+            text.0 = spot.text.clone();
+            let (r, g, b) = spot.text_rgb;
+            color.0 = Color::srgb(r, g, b);
+            font.font_size = FontSize::Vh(vh);
+        }
+    } else {
+        for (mut node, _) in &mut spot_box_q {
+            node.display = Display::None;
+        }
+    }
+
+    // Render drawing gallery (Draw & Vote) only when its cards/labels actually change.
+    if let Ok((gallery_entity, mut gallery_node, children)) = gallery_q.single_mut() {
+        let sig: Vec<(String, String, bool)> = view
+            .gallery
+            .iter()
+            .map(|d| (d.key.clone(), d.label.clone(), d.highlight))
+            .collect();
+        if sig != fx.img_cache.last_gallery_sig {
+            fx.img_cache.last_gallery_sig = sig;
+            if let Some(children) = children {
+                for child in children.iter() {
+                    commands.entity(child).despawn();
+                }
+            }
+            if view.gallery.is_empty() {
+                gallery_node.display = Display::None;
+            } else {
+                gallery_node.display = Display::Flex;
+                let mut cards: Vec<(String, Option<Handle<Image>>, bool)> =
+                    Vec::with_capacity(view.gallery.len());
+                for d in &view.gallery {
+                    let handle = if let Some(h) = fx.img_cache.handles.get(&d.key) {
+                        Some(h.clone())
+                    } else {
+                        match Image::from_buffer(
+                            &d.png_bytes,
+                            ImageType::Extension("png"),
+                            CompressedImageFormats::NONE,
+                            true,
+                            ImageSampler::nearest(),
+                            RenderAssetUsages::RENDER_WORLD,
+                        ) {
+                            Ok(img) => {
+                                let h = fx.images.add(img);
+                                fx.img_cache.handles.insert(d.key.clone(), h.clone());
+                                Some(h)
+                            }
+                            Err(e) => {
+                                eprintln!("[ui] failed to decode submitted PNG: {e}");
+                                None
+                            }
+                        }
+                    };
+                    cards.push((d.label.clone(), handle, d.highlight));
+                }
+
+                commands.entity(gallery_entity).with_children(|gal| {
+                    for (label, handle, highlight) in cards {
+                        let frame_bg = if highlight { ACCENT_GOLD } else { PANEL_BG };
+                        let label_color = if highlight { Color::BLACK } else { TEXT_PRIMARY };
+                        gal.spawn((
+                            Node {
+                                padding: UiRect::all(Val::Vh(1.4)),
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::Center,
+                                row_gap: Val::Vh(1.0),
+                                border_radius: BorderRadius::all(Val::Px(16.0)),
+                                ..default()
+                            },
+                            BackgroundColor(frame_bg),
+                        ))
+                        .with_children(|card| {
+                            if let Some(h) = handle {
+                                card.spawn((
+                                    Node {
+                                        width: Val::Vh(26.0),
+                                        height: Val::Vh(26.0),
+                                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                                        overflow: Overflow::clip(),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::WHITE),
+                                ))
+                                .with_children(|img_wrap| {
+                                    img_wrap.spawn((
+                                        ImageNode::new(h),
+                                        Node {
+                                            width: Val::Percent(100.0),
+                                            height: Val::Percent(100.0),
+                                            ..default()
+                                        },
+                                    ));
+                                });
+                            }
+                            card.spawn((
+                                Text::new(label),
+                                font_vh(2.6),
+                                TextColor(label_color),
+                                TextLayout::justify(Justify::Center),
+                            ));
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    // Render 2D graphical arena (Bumper Arena / Meteor Dodge) when present.
+    if let Ok((arena_entity, mut arena_node, mut arena_bg, children)) = arena_q.single_mut() {
+        if let Some(children) = children {
+            for child in children.iter() {
+                commands.entity(child).despawn();
+            }
+        }
+        if let Some(arena) = &view.arena {
+            arena_node.display = Display::Flex;
+            let (r, g, b) = arena.bg_rgb;
+            arena_bg.0 = Color::srgb(r, g, b);
+
+            commands.entity(arena_entity).with_children(|canvas| {
+                // Optional shrinking sumo ring
+                if let Some(ring_r) = arena.ring_radius {
+                    let (rr, rg, rb) = arena.ring_rgb;
+                    let diam = (ring_r * 200.0).clamp(0.0, 100.0);
+                    let offset = (50.0 - ring_r * 100.0).clamp(0.0, 50.0);
+                    canvas.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Percent(offset),
+                            top: Val::Percent(offset),
+                            width: Val::Percent(diam),
+                            height: Val::Percent(diam),
+                            border: UiRect::all(Val::Px(4.0)),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BorderColor::all(Color::srgb(0.95, 0.35, 0.45)),
+                        BackgroundColor(Color::srgb(rr, rg, rb)),
+                    ));
+                }
+
+                // Entities (avatars, stars, meteors, warning markers)
+                for e in &arena.entities {
+                    let diam = e.radius * 200.0;
+                    let left = (e.x - e.radius) * 100.0;
+                    let top = (e.y - e.radius) * 100.0;
+                    let border_px = if e.border_rgb.is_some() { 3.0 } else { 0.0 };
+                    let border_col = e
+                        .border_rgb
+                        .map(|(br, bg, bb)| Color::srgb(br, bg, bb))
+                        .unwrap_or(Color::NONE);
+                    let radius = if e.is_circle {
+                        BorderRadius::MAX
+                    } else {
+                        BorderRadius::all(Val::Px(6.0))
+                    };
+
+                    canvas
+                        .spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Percent(left),
+                                top: Val::Percent(top),
+                                width: Val::Percent(diam),
+                                height: Val::Percent(diam),
+                                border: UiRect::all(Val::Px(border_px)),
+                                border_radius: radius,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                ..default()
+                            },
+                            BorderColor::all(border_col),
+                            BackgroundColor(Color::srgb(e.rgb.0, e.rgb.1, e.rgb.2)),
+                        ))
+                        .with_children(|obj| {
+                            if let Some(label) = &e.label {
+                                if label.len() <= 2 {
+                                    obj.spawn((
+                                        Text::new(label.clone()),
+                                        font_vh(2.2),
+                                        TextColor(Color::BLACK),
+                                    ));
+                                } else {
+                                    obj.spawn((
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            top: Val::Percent(-46.0),
+                                            padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
+                                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::srgba(0.05, 0.05, 0.10, 0.85)),
+                                    ))
+                                    .with_children(|tag| {
+                                        tag.spawn((
+                                            Text::new(label.clone()),
+                                            font_vh(1.8),
+                                            TextColor(Color::WHITE),
+                                        ));
+                                    });
+                                }
+                            }
+                        });
+                }
+            });
+        } else {
+            arena_node.display = Display::None;
+        }
+    }
+
+    let Ok((root_entity, mut entries_node, children)) = entries_q.single_mut() else {
+        return;
+    };
+    if let Some(children) = children {
+        for child in children.iter() {
+            commands.entity(child).despawn();
+        }
+    }
+    if view.entries.is_empty() {
+        entries_node.display = Display::None;
+        return;
+    }
+    entries_node.display = Display::Flex;
+
+    commands.entity(root_entity).with_children(|list| {
+        for entry in view.entries {
+            let (r, g, b) = entry.color_rgb;
+            let bar_color = Color::srgb(r, g, b);
+            let row_bg = if entry.eliminated {
+                Color::srgb(0.22, 0.10, 0.12)
+            } else if entry.active {
+                Color::srgb(0.20, 0.22, 0.34)
+            } else {
+                PANEL_BG
+            };
+
+            list.spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    padding: UiRect::axes(Val::Vw(2.0), Val::Vh(1.2)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Vh(0.8),
+                    border_radius: BorderRadius::all(Val::Px(14.0)),
+                    ..default()
+                },
+                BackgroundColor(row_bg),
+            ))
+            .with_children(|row| {
+                row.spawn(Node {
+                    width: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|top| {
+                    top.spawn((Text::new(entry.name), font_vh(3.0), TextColor(TEXT_PRIMARY)));
+                    let status_color = if entry.eliminated {
+                        Color::srgb(0.95, 0.42, 0.42)
+                    } else if entry.active {
+                        ACCENT_GOLD
+                    } else {
+                        TEXT_MUTED
+                    };
+                    top.spawn((Text::new(entry.status), font_vh(2.7), TextColor(status_color)));
+                });
+
+                row.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Vh(2.2),
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.06, 0.06, 0.10)),
+                ))
+                .with_children(|track| {
+                    track.spawn((
+                        Node {
+                            width: Val::Percent((entry.progress * 100.0).clamp(0.0, 100.0)),
+                            height: Val::Percent(100.0),
+                            ..default()
+                        },
+                        BackgroundColor(bar_color),
+                    ));
+                });
+            });
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// RESULTS
+// ---------------------------------------------------------------------------
+
+pub fn spawn_results_ui(
+    mut commands: Commands,
+    players: Res<Players>,
+    rounds: Res<RoundManager>,
+    mut particles: ResMut<ParticleQueue>,
+    mut sfx: ResMut<SfxQueue>,
+) {
+    particles.burst();
+    sfx.play(SfxKind::Fanfare);
+    let subtitle = match rounds.current_modifier.banner() {
+        Some((chaos_title, _)) => format!(
+            "Round {} — {}   [{}]",
+            rounds.round_index, rounds.last_game_name, chaos_title
+        ),
+        None => format!("Round {} — {}", rounds.round_index, rounds.last_game_name),
+    };
+
+    commands.spawn(full_screen_root(GameState::Results)).with_children(|root| {
+        root.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Vh(1.0),
+            ..default()
+        })
+        .with_children(|hdr| {
+            hdr.spawn((
+                Text::new("SCOREBOARD"),
+                font_vh(7.0),
+                TextColor(ACCENT_GOLD),
+            ));
+            hdr.spawn((Text::new(subtitle), font_vh(3.0), TextColor(TEXT_MUTED)));
+        });
+
+        root.spawn(Node {
+            width: Val::Percent(76.0),
+            flex_grow: 1.0,
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::Center,
+            row_gap: Val::Vh(1.8),
+            ..default()
+        })
+        .with_children(|board| {
+            for (rank, p) in players.sorted_by_score().into_iter().enumerate() {
+                spawn_score_row(board, rank + 1, p, true);
+            }
+        });
+
+        root.spawn((
+            ResultsCountdownText,
+            Text::new("Next round soon...  (SPACE to continue)"),
+            font_vh(2.8),
+            TextColor(TEXT_MUTED),
+        ));
+    });
+}
+
+pub fn update_results_ui(
+    rounds: Res<RoundManager>,
+    mut q: Query<&mut Text, With<ResultsCountdownText>>,
+) {
+    let secs = rounds.phase_timer.ceil().max(0.0) as i32;
+    let next_label = if rounds.has_more_rounds() {
+        format!("Next round in {secs}s...   (SPACE to skip)")
+    } else {
+        format!("Final awards in {secs}s...   (SPACE to skip)")
+    };
+    for mut text in &mut q {
+        text.0 = next_label.clone();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// FINAL + END-OF-NIGHT AWARDS
+// ---------------------------------------------------------------------------
+
+pub fn spawn_final_ui(
+    mut commands: Commands,
+    players: Res<Players>,
+    mut shake: ResMut<ScreenShake>,
+    mut particles: ResMut<ParticleQueue>,
+    mut sfx: ResMut<SfxQueue>,
+) {
+    shake.kick(0.7);
+    particles.burst();
+    particles.burst();
+    sfx.play(SfxKind::Fanfare);
+    let sorted = players.sorted_by_score();
+    let awards = compute_awards(&players.list);
+    let winner_line = match sorted.first() {
+        Some(p) => format!("CHAMPION: {} ({} pts)!", p.name, p.total_score),
+        None => "GAME OVER!".to_string(),
+    };
+
+    commands.spawn(full_screen_root(GameState::Final)).with_children(|root| {
+        root.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Vh(1.0),
+            ..default()
+        })
+        .with_children(|hdr| {
+            hdr.spawn((
+                Text::new("FINAL STANDINGS"),
+                font_vh(6.8),
+                TextColor(ACCENT_GOLD),
+            ));
+            hdr.spawn((
+                Text::new(winner_line),
+                font_vh(4.0),
+                TextColor(TEXT_PRIMARY),
+            ));
+        });
+
+        // Two-column layout: Standings on left, Awards on right
+        root.spawn(Node {
+            width: Val::Percent(92.0),
+            flex_grow: 1.0,
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Vw(3.0),
+            ..default()
+        })
+        .with_children(|body| {
+            // Left: Scoreboard
+            body.spawn(Node {
+                width: Val::Percent(52.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Vh(1.6),
+                ..default()
+            })
+            .with_children(|board| {
+                for (rank, p) in sorted.into_iter().enumerate() {
+                    spawn_score_row(board, rank + 1, p, false);
+                }
+            });
+
+            // Right: End-of-night awards
+            body.spawn((
+                Node {
+                    width: Val::Percent(44.0),
+                    padding: UiRect::all(Val::Vh(2.6)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Vh(1.8),
+                    border_radius: BorderRadius::all(Val::Px(20.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+            ))
+            .with_children(|col| {
+                col.spawn((
+                    Text::new("END-OF-NIGHT AWARDS"),
+                    font_vh(3.2),
+                    TextColor(ACCENT_GOLD),
+                ));
+
+                if awards.is_empty() {
+                    col.spawn((
+                        Text::new("Play a full match to unlock awards!"),
+                        font_vh(2.4),
+                        TextColor(TEXT_MUTED),
+                    ));
+                } else {
+                    for award in awards {
+                        col.spawn((
+                            Node {
+                                padding: UiRect::axes(Val::Vw(1.5), Val::Vh(1.4)),
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Vh(0.4),
+                                border_radius: BorderRadius::all(Val::Px(12.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.16, 0.17, 0.27)),
+                        ))
+                        .with_children(|card| {
+                            card.spawn((
+                                Text::new(award.title),
+                                font_vh(2.2),
+                                TextColor(ACCENT_GOLD),
+                            ));
+                            card.spawn(Node {
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Vw(1.0),
+                                ..default()
+                            })
+                            .with_children(|row| {
+                                row.spawn((
+                                    Node {
+                                        width: Val::Vh(2.2),
+                                        height: Val::Vh(2.2),
+                                        border_radius: BorderRadius::MAX,
+                                        ..default()
+                                    },
+                                    BackgroundColor(palette_color(award.color_idx)),
+                                ));
+                                row.spawn((
+                                    Text::new(award.winner_name),
+                                    font_vh(3.0),
+                                    TextColor(TEXT_PRIMARY),
+                                ));
+                            });
+                            card.spawn((
+                                Text::new(award.detail),
+                                font_vh(2.1),
+                                TextColor(TEXT_MUTED),
+                            ));
+                        });
+                    }
+                }
+            });
+        });
+
+        root.spawn((
+            Text::new("Press SPACE to return to the Lobby"),
+            font_vh(3.0),
+            TextColor(ACCENT_GOLD),
+        ));
+    });
+}
+
+fn spawn_score_row(
+    parent: &mut ChildSpawnerCommands,
+    rank: usize,
+    p: &crate::state::Player,
+    show_delta: bool,
+) {
+    parent
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                padding: UiRect::axes(Val::Vw(2.4), Val::Vh(1.8)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                border_radius: BorderRadius::all(Val::Px(14.0)),
+                ..default()
+            },
+            BackgroundColor(PANEL_BG),
+        ))
+        .with_children(|row| {
+            row.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Vw(1.5),
+                ..default()
+            })
+            .with_children(|left| {
+                left.spawn((
+                    Text::new(format!("#{rank}")),
+                    font_vh(3.6),
+                    TextColor(if rank == 1 { ACCENT_GOLD } else { TEXT_MUTED }),
+                ));
+                left.spawn((
+                    Node {
+                        width: Val::Vh(3.2),
+                        height: Val::Vh(3.2),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BackgroundColor(palette_color(p.color_idx)),
+                ));
+                left.spawn((
+                    Text::new(p.name.clone()),
+                    font_vh(3.8),
+                    TextColor(TEXT_PRIMARY),
+                ));
+            });
+
+            row.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Vw(2.0),
+                ..default()
+            })
+            .with_children(|right| {
+                if show_delta && p.last_round_score != 0 {
+                    let sign = if p.last_round_score > 0 { "+" } else { "" };
+                    right.spawn((
+                        Text::new(format!("{sign}{}", p.last_round_score)),
+                        font_vh(3.2),
+                        TextColor(Color::srgb(0.18, 0.80, 0.44)),
+                    ));
+                }
+                right.spawn((
+                    Text::new(format!("{} pts", p.total_score)),
+                    font_vh(3.8),
+                    TextColor(ACCENT_GOLD),
+                ));
+            });
+        });
+}

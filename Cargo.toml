@@ -1,0 +1,23 @@
+[package]
+name = "party-roulette"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy = "=0.20.1"
+axum = { version = "=0.8.9", features = ["ws"] }
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
+crossbeam-channel = "=0.5.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.157"
+local-ip-address = "=0.6.15"
+qrcode = { version = "=0.15.0", default-features = false }
+rand = "=0.10.5"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+# Faster dev builds: optimize dependencies (Bevy) but not our crate.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
