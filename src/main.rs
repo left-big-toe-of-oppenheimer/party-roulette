@@ -1,5 +1,6 @@
-//! Party Roulette — Stage 3 entry point and Bevy systems.
+//! Party Roulette — Commercial entry point, CLI, settings, pause, and Bevy systems.
 
+mod config;
 mod fx;
 mod games;
 mod net;
@@ -10,37 +11,76 @@ mod ui;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
+use config::{AppSettings, CliAction, HallOfFame};
 use games::MicrogameKind;
 use net::{JoinUrl, NetChannels, NetEvent, ServerMsg};
 use state::{
-    ActiveGame, GameState, INTRO_SECS, Outbox, Players, PromptBank, RESULTS_SECS, RoundManager,
+    ActiveGame, GameState, INTRO_SECS, Outbox, PauseState, Players, PromptBank, RESULTS_SECS,
+    RoundManager,
 };
 
 fn main() {
-    let channels = net::start_server();
-    let url = net::join_url();
+    let mut settings = AppSettings::load();
+    let args: Vec<String> = std::env::args().collect();
+    if let CliAction::ExitOk(msg) = config::apply_cli_and_env(&mut settings, &args) {
+        println!("{msg}");
+        return;
+    }
+
+    let (channels, bound_port) = net::start_server(settings.port);
+    let url = match bound_port {
+        Some(port) => net::join_url(port),
+        None => "NETWORK ERROR: Could not bind any port (8080-8095)".to_string(),
+    };
     let prompts = PromptBank::load();
-    println!("[game] Loaded {} prompts from assets/prompts.txt", prompts.len());
+    let hall_of_fame = HallOfFame::load();
+
+    println!(
+        "[game] Party Roulette v{} — {} microgames, {} prompts loaded",
+        env!("CARGO_PKG_VERSION"),
+        MicrogameKind::all().len(),
+        prompts.len()
+    );
     println!("[game] Players can join at: {url}");
+
+    let window_mode = if settings.windowed {
+        WindowMode::Windowed
+    } else {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+    };
+    let initial_rounds = settings.rounds;
+    let initial_muted = settings.muted;
+    let initial_chaos = settings.chaos_enabled;
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Party Roulette".into(),
-                mode: WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
-                ..default()
-            }),
+        primary_window: Some(Window {
+            title: "Party Roulette".into(),
+            mode: window_mode,
             ..default()
-        }));
+        }),
+        ..default()
+    }));
     sfx::register_sfx(&mut app);
     app.insert_resource(ClearColor(Color::srgb(0.07, 0.07, 0.12)))
         .insert_resource(channels)
         .insert_resource(JoinUrl(url))
         .insert_resource(prompts)
+        .insert_resource(settings)
+        .insert_resource(hall_of_fame)
+        .insert_resource(RoundManager {
+            total_rounds: initial_rounds,
+            chaos_enabled: initial_chaos,
+            ..default()
+        })
+        .insert_resource(sfx::SfxQueue {
+            pending: Vec::new(),
+            muted: initial_muted,
+        })
         .init_resource::<Players>()
         .init_resource::<Outbox>()
-        .init_resource::<RoundManager>()
         .init_resource::<ActiveGame>()
+        .init_resource::<PauseState>()
         .init_resource::<ui::LobbyUiState>()
         .init_resource::<ui::DrawingImageCache>()
         .init_resource::<fx::ScreenShake>()
@@ -51,11 +91,12 @@ fn main() {
         // Network receive runs first every frame; network send runs in PostUpdate.
         .add_systems(First, drain_net_events)
         .add_systems(PostUpdate, flush_outbox)
-        // Global hotkeys + FX
+        // Global hotkeys + FX + Pause Overlay
         .add_systems(
             Update,
             (
                 global_hotkeys,
+                ui::sync_pause_overlay,
                 fx::spawn_queued_particles,
                 fx::update_particles,
                 fx::spawn_queued_emotes,
@@ -64,13 +105,19 @@ fn main() {
             ),
         )
         // Lobby
-        .add_systems(OnEnter(GameState::Lobby), (on_enter_lobby, ui::spawn_lobby_ui))
+        .add_systems(
+            OnEnter(GameState::Lobby),
+            (on_enter_lobby, ui::spawn_lobby_ui),
+        )
         .add_systems(
             Update,
             (lobby_input, ui::update_lobby_ui).run_if(in_state(GameState::Lobby)),
         )
         // Intro
-        .add_systems(OnEnter(GameState::Intro), (on_enter_intro, ui::spawn_intro_ui))
+        .add_systems(
+            OnEnter(GameState::Intro),
+            (on_enter_intro, ui::spawn_intro_ui),
+        )
         .add_systems(
             Update,
             (tick_intro, ui::update_intro_ui).run_if(in_state(GameState::Intro)),
@@ -95,7 +142,10 @@ fn main() {
             (tick_results, ui::update_results_ui).run_if(in_state(GameState::Results)),
         )
         // Final
-        .add_systems(OnEnter(GameState::Final), (on_enter_final, ui::spawn_final_ui))
+        .add_systems(
+            OnEnter(GameState::Final),
+            (on_enter_final, ui::spawn_final_ui),
+        )
         .add_systems(Update, final_input.run_if(in_state(GameState::Final)))
         .run();
 }
@@ -108,26 +158,55 @@ fn global_hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     state: Res<State<GameState>>,
     mut next_state: ResMut<NextState<GameState>>,
+    mut pause: ResMut<PauseState>,
     mut sfx: ResMut<sfx::SfxQueue>,
+    mut settings: ResMut<AppSettings>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     if keys.just_pressed(KeyCode::F11)
         && let Ok(mut win) = windows.single_mut()
     {
         win.mode = match win.mode {
-            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
-            _ => WindowMode::Windowed,
+            WindowMode::Windowed => {
+                settings.windowed = false;
+                WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+            }
+            _ => {
+                settings.windowed = true;
+                WindowMode::Windowed
+            }
         };
+        settings.save();
     }
 
     if keys.just_pressed(KeyCode::KeyM) {
         let muted = sfx.toggle_mute();
+        settings.muted = muted;
+        settings.save();
         println!("[sfx] {}", if muted { "muted" } else { "unmuted" });
     }
 
-    if keys.just_pressed(KeyCode::Escape) && *state.get() != GameState::Lobby {
-        println!("[game] host returned to Lobby");
-        next_state.set(GameState::Lobby);
+    let in_match = matches!(
+        state.get(),
+        GameState::Intro | GameState::Playing | GameState::Results
+    );
+    if keys.just_pressed(KeyCode::Escape) {
+        if in_match {
+            pause.paused = !pause.paused;
+        } else if *state.get() == GameState::Final {
+            pause.paused = false;
+            next_state.set(GameState::Lobby);
+        }
+    }
+
+    if pause.paused && in_match {
+        if keys.just_pressed(KeyCode::Space) {
+            pause.paused = false;
+        } else if keys.just_pressed(KeyCode::KeyR) {
+            pause.paused = false;
+            println!("[game] host returned to Lobby from Pause");
+            next_state.set(GameState::Lobby);
+        }
     }
 }
 
@@ -135,9 +214,11 @@ fn global_hotkeys(
 // Network bridge systems
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::too_many_arguments)]
 fn drain_net_events(
     channels: Res<NetChannels>,
     state: Res<State<GameState>>,
+    pause: Res<PauseState>,
     mut players: ResMut<Players>,
     mut outbox: ResMut<Outbox>,
     mut active: ResMut<ActiveGame>,
@@ -171,7 +252,8 @@ fn drain_net_events(
                     }
                     continue;
                 }
-                if *state.get() == GameState::Playing
+                if !pause.paused
+                    && *state.get() == GameState::Playing
                     && let Some(game) = active.game.as_mut()
                 {
                     game.on_input(&id, &json, &mut outbox);
@@ -183,7 +265,7 @@ fn drain_net_events(
 
 fn flush_outbox(channels: Res<NetChannels>, mut outbox: ResMut<Outbox>) {
     for msg in outbox.queue.drain(..) {
-        if let Err(e) = channels.outgoing.send(msg) {
+        if let Err(e) = channels.outgoing.try_send(msg) {
             eprintln!("[game] failed to send outgoing message: {e}");
         }
     }
@@ -193,7 +275,8 @@ fn flush_outbox(channels: Res<NetChannels>, mut outbox: ResMut<Outbox>) {
 // State lifecycle systems
 // ---------------------------------------------------------------------------
 
-fn on_enter_lobby(mut outbox: ResMut<Outbox>) {
+fn on_enter_lobby(mut pause: ResMut<PauseState>, mut outbox: ResMut<Outbox>) {
+    pause.paused = false;
     outbox.broadcast(ServerMsg::wait("You're in! Waiting for host to start..."));
 }
 
@@ -201,16 +284,36 @@ fn lobby_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut players: ResMut<Players>,
     mut rounds: ResMut<RoundManager>,
+    mut settings: ResMut<AppSettings>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    let max_rounds = MicrogameKind::all().len();
+    let mut changed = false;
+
     if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::Minus) {
         rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
+        settings.rounds = rounds.total_rounds;
+        changed = true;
     }
     if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::Equal) {
-        rounds.total_rounds = (rounds.total_rounds + 1).min(27);
+        rounds.total_rounds = (rounds.total_rounds + 1).min(max_rounds);
+        settings.rounds = rounds.total_rounds;
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        settings.game_pack = settings.game_pack.next();
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyX) {
+        settings.chaos_enabled = !settings.chaos_enabled;
+        rounds.chaos_enabled = settings.chaos_enabled;
+        changed = true;
     }
     if keys.just_pressed(KeyCode::KeyC) {
         players.remove_offline();
+    }
+    if changed {
+        settings.save();
     }
 
     if !keys.just_pressed(KeyCode::Space) {
@@ -221,7 +324,7 @@ fn lobby_input(
     }
     let count = rounds.total_rounds.max(1);
     players.reset_scores();
-    rounds.start_new_match(count);
+    rounds.start_new_match(count, settings.game_pack.kinds(), settings.chaos_enabled);
     if rounds.advance_round().is_some() {
         next_state.set(GameState::Intro);
     }
@@ -239,9 +342,13 @@ fn on_enter_intro(mut rounds: ResMut<RoundManager>, mut outbox: ResMut<Outbox>) 
 fn tick_intro(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    pause: Res<PauseState>,
     mut rounds: ResMut<RoundManager>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    if pause.paused {
+        return;
+    }
     rounds.phase_timer -= time.delta_secs();
     if rounds.phase_timer <= 0.0 || keys.just_pressed(KeyCode::Space) {
         next_state.set(GameState::Playing);
@@ -278,11 +385,15 @@ fn on_enter_playing(
 
 fn tick_playing(
     time: Res<Time>,
+    pause: Res<PauseState>,
     mut rounds: ResMut<RoundManager>,
     mut active: ResMut<ActiveGame>,
     mut outbox: ResMut<Outbox>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    if pause.paused {
+        return;
+    }
     let dt = time.delta_secs();
     rounds.phase_timer -= dt;
     let finished_early = active
@@ -315,17 +426,40 @@ fn on_exit_playing(
     }
 }
 
-fn on_enter_results(mut rounds: ResMut<RoundManager>, mut outbox: ResMut<Outbox>) {
+fn on_enter_results(
+    players: Res<Players>,
+    mut rounds: ResMut<RoundManager>,
+    mut outbox: ResMut<Outbox>,
+) {
     rounds.phase_timer = RESULTS_SECS;
-    outbox.broadcast(ServerMsg::wait("Check the scoreboard on the TV!"));
+    let sorted = players.sorted_by_score();
+    let total_players = sorted.len().max(1);
+    for (idx, p) in sorted.into_iter().enumerate() {
+        let sign = if p.last_round_score >= 0 { "+" } else { "" };
+        outbox.send_to(
+            p.id.clone(),
+            ServerMsg::wait(format!(
+                "Rank #{} of {}  ({}{} pts)\nTotal: {} pts — Look at the TV!",
+                idx + 1,
+                total_players,
+                sign,
+                p.last_round_score,
+                p.total_score
+            )),
+        );
+    }
 }
 
 fn tick_results(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    pause: Res<PauseState>,
     mut rounds: ResMut<RoundManager>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    if pause.paused {
+        return;
+    }
     rounds.phase_timer -= time.delta_secs();
     if rounds.phase_timer <= 0.0 || keys.just_pressed(KeyCode::Space) {
         if rounds.advance_round().is_some() {
@@ -336,8 +470,32 @@ fn tick_results(
     }
 }
 
-fn on_enter_final(mut outbox: ResMut<Outbox>) {
-    outbox.broadcast(ServerMsg::wait("Game over! Look at the TV."));
+fn on_enter_final(
+    players: Res<Players>,
+    mut hof: ResMut<HallOfFame>,
+    mut outbox: ResMut<Outbox>,
+) {
+    hof.record_match(&players.list);
+    hof.save();
+
+    let sorted = players.sorted_by_score();
+    let total_players = sorted.len().max(1);
+    for (idx, p) in sorted.into_iter().enumerate() {
+        let banner = if idx == 0 {
+            "YOU ARE THE CHAMPION!"
+        } else {
+            "GG! Great match!"
+        };
+        outbox.send_to(
+            p.id.clone(),
+            ServerMsg::wait(format!(
+                "{banner}\nFinished #{} of {} with {} pts!",
+                idx + 1,
+                total_players,
+                p.total_score
+            )),
+        );
+    }
 }
 
 fn final_input(

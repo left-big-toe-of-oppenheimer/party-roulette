@@ -518,12 +518,19 @@ impl Outbox {
     }
 }
 
+/// Global pause flag (freezes timers & gameplay updates when `Esc` is pressed mid-match).
+#[derive(Resource, Default)]
+pub struct PauseState {
+    pub paused: bool,
+}
+
 /// Manages round order, round index, and phase timers.
 #[derive(Resource)]
 pub struct RoundManager {
     pub queue: Vec<MicrogameKind>,
     pub round_index: usize,
     pub total_rounds: usize,
+    pub chaos_enabled: bool,
     pub current_kind: Option<MicrogameKind>,
     pub current_modifier: ChaosModifier,
     pub phase_timer: f32,
@@ -537,6 +544,7 @@ impl Default for RoundManager {
             queue: Vec::new(),
             round_index: 0,
             total_rounds: DEFAULT_ROUNDS,
+            chaos_enabled: true,
             current_kind: None,
             current_modifier: ChaosModifier::None,
             phase_timer: 0.0,
@@ -547,8 +555,15 @@ impl Default for RoundManager {
 }
 
 impl RoundManager {
-    pub fn start_new_match(&mut self, total_rounds: usize) {
-        let mut pool = MicrogameKind::all();
+    pub fn start_new_match(
+        &mut self,
+        total_rounds: usize,
+        mut pool: Vec<MicrogameKind>,
+        chaos_enabled: bool,
+    ) {
+        if pool.is_empty() {
+            pool = MicrogameKind::all();
+        }
         let mut rng = rand::rng();
         let mut queue = Vec::with_capacity(total_rounds);
         while queue.len() < total_rounds {
@@ -562,6 +577,7 @@ impl RoundManager {
         self.queue = queue;
         self.round_index = 0;
         self.total_rounds = total_rounds;
+        self.chaos_enabled = chaos_enabled;
         self.current_kind = None;
         self.current_modifier = ChaosModifier::None;
         self.phase_timer = 0.0;
@@ -579,7 +595,11 @@ impl RoundManager {
         let kind = self.queue[self.round_index];
         self.round_index += 1;
         self.current_kind = Some(kind);
-        self.current_modifier = ChaosModifier::roll(self.round_index);
+        self.current_modifier = if self.chaos_enabled {
+            ChaosModifier::roll(self.round_index)
+        } else {
+            ChaosModifier::None
+        };
         Some(kind)
     }
 
@@ -659,7 +679,7 @@ mod tests {
     #[test]
     fn round_manager_advances_expected_rounds() {
         let mut rm = RoundManager::default();
-        rm.start_new_match(3);
+        rm.start_new_match(3, MicrogameKind::all(), true);
         assert!(rm.advance_round().is_some());
         assert!(rm.advance_round().is_some());
         assert!(rm.advance_round().is_some());

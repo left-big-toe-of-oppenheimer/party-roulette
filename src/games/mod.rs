@@ -312,3 +312,98 @@ pub trait Microgame: Send + Sync {
     /// Current TV display model.
     fn tv_view(&self, players: &[PlayerSnapshot]) -> TvView;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn make_players(count: usize) -> Vec<PlayerSnapshot> {
+        (0..count)
+            .map(|i| PlayerSnapshot {
+                id: format!("p{i}"),
+                name: format!("Player{i}"),
+                color_rgb: (0.8, 0.3, 0.2),
+                color_hex: "#cc4d33",
+                connected: true,
+            })
+            .collect()
+    }
+
+    fn assert_view_finite(kind: MicrogameKind, view: &TvView) {
+        for e in &view.entries {
+            assert!(
+                e.progress.is_finite(),
+                "{kind:?} produced non-finite progress"
+            );
+        }
+        if let Some(arena) = &view.arena {
+            for r in &arena.rects {
+                assert!(
+                    r.x.is_finite() && r.y.is_finite() && r.w.is_finite() && r.h.is_finite(),
+                    "{kind:?} produced non-finite rect"
+                );
+            }
+            for e in &arena.entities {
+                assert!(
+                    e.x.is_finite() && e.y.is_finite() && e.radius.is_finite(),
+                    "{kind:?} produced non-finite entity"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_27_games_survive_adversarial_inputs_and_edge_cases() {
+        let adversarial = [
+            json!({}),
+            json!({"down": "not_bool"}),
+            json!({"choice": 999_999}),
+            json!({"choice": "unknown_id"}),
+            json!({"dx": 1e30, "dy": -1e30, "dash": true}),
+            json!({"dx": "NaN", "dy": null}),
+            json!({"shake": 99999.0}),
+            json!({"shake": -50.0}),
+            json!({"text": "   \n\t  "}),
+            json!({"text": "A".repeat(200)}),
+            json!({"drawing": "not_a_data_url"}),
+            json!({"drawing": "data:image/png;base64,!!!invalid!!!"}),
+        ];
+
+        for kind in MicrogameKind::all() {
+            for &player_count in &[0usize, 1, 12] {
+                let players = make_players(player_count);
+                let mut game = kind.build(Some("Test prompt?".into()));
+                let mut outbox = Outbox::default();
+
+                game.on_enter(&players, &mut outbox);
+                assert_view_finite(kind, &game.tv_view(&players));
+
+                // Hammer with adversarial inputs from real and unknown player ids
+                for (i, payload) in adversarial.iter().enumerate() {
+                    let id = if player_count > 0 {
+                        format!("p{}", i % player_count)
+                    } else {
+                        "ghost".to_string()
+                    };
+                    game.on_input(&id, payload, &mut outbox);
+                }
+
+                // Simulate mid-round disconnect
+                if player_count > 1 {
+                    game.on_player_leave(&"p0".to_string(), &mut outbox);
+                }
+
+                // Step 30 frames (1.5s) and verify finite views
+                for _ in 0..30 {
+                    let _ = game.update(0.05, &mut outbox);
+                }
+                assert_view_finite(kind, &game.tv_view(&players));
+
+                let _ = game.scores();
+                let _ = game.stats_deltas();
+                game.on_exit(&mut outbox);
+            }
+        }
+    }
+}

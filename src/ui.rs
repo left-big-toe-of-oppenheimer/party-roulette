@@ -9,11 +9,12 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use qrcode::{Color as QrColor, QrCode};
 
+use crate::config::{AppSettings, GamePack, HallOfFame};
 use crate::fx::{ParticleQueue, ScreenShake, ShakeRoot};
 use crate::net::JoinUrl;
 use crate::sfx::{SfxKind, SfxQueue};
 use crate::state::{
-    ActiveGame, GameState, Players, RoundManager, compute_awards, palette_color,
+    ActiveGame, GameState, PauseState, Players, RoundManager, compute_awards, palette_color,
 };
 
 const BG_DARK: Color = Color::srgb(0.07, 0.07, 0.12);
@@ -30,6 +31,12 @@ pub struct LobbyHeaderCount;
 
 #[derive(Component)]
 pub struct LobbyStartHint;
+
+#[derive(Component)]
+pub struct LobbyConfigText;
+
+#[derive(Component)]
+pub struct PauseOverlay;
 
 #[derive(Component)]
 pub struct IntroCountdownText;
@@ -69,6 +76,8 @@ pub struct LobbyUiState {
     pub rendered_version: Option<u64>,
     pub rendered_rounds: Option<usize>,
     pub rendered_muted: Option<bool>,
+    pub rendered_pack: Option<GamePack>,
+    pub rendered_chaos: Option<bool>,
 }
 
 /// Caches decoded PNG drawings as Bevy Image handles for the active Draw & Vote round.
@@ -109,20 +118,39 @@ fn full_screen_root(state: GameState) -> impl Bundle {
 pub fn spawn_lobby_ui(
     mut commands: Commands,
     join_url: Res<JoinUrl>,
+    hof: Res<HallOfFame>,
     mut lobby_ui: ResMut<LobbyUiState>,
 ) {
     lobby_ui.rendered_version = None;
     lobby_ui.rendered_rounds = None;
     lobby_ui.rendered_muted = None;
+    lobby_ui.rendered_pack = None;
+    lobby_ui.rendered_chaos = None;
     let qr_opt = QrCode::new(join_url.0.as_bytes()).ok();
+    let top_champs = hof.top_champions(3);
 
     commands.spawn(full_screen_root(GameState::Lobby)).with_children(|root| {
-        root.spawn((
-            Text::new("PARTY ROULETTE"),
-            font_vh(7.5),
-            TextColor(ACCENT_GOLD),
-            TextLayout::justify(Justify::Center),
-        ));
+        root.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Vh(0.6),
+            ..default()
+        })
+        .with_children(|hdr| {
+            hdr.spawn((
+                Text::new("PARTY ROULETTE"),
+                font_vh(7.0),
+                TextColor(ACCENT_GOLD),
+                TextLayout::justify(Justify::Center),
+            ));
+            hdr.spawn((
+                LobbyConfigText,
+                Text::new("PACK: ALL 27 GAMES  |  CHAOS: ON"),
+                font_vh(2.4),
+                TextColor(Color::srgb(0.55, 0.85, 0.98)),
+                TextLayout::justify(Justify::Center),
+            ));
+        });
 
         root.spawn(Node {
             width: Val::Percent(92.0),
@@ -213,6 +241,18 @@ pub fn spawn_lobby_ui(
                         ..default()
                     },
                 ));
+
+                if !top_champs.is_empty() {
+                    let champ_line: Vec<String> = top_champs
+                        .iter()
+                        .map(|(name, rec)| format!("{name} ({}W / {}pt)", rec.wins, rec.best_score))
+                        .collect();
+                    right.spawn((
+                        Text::new(format!("HALL OF FAME: {}", champ_line.join("  |  "))),
+                        font_vh(2.1),
+                        TextColor(ACCENT_GOLD),
+                    ));
+                }
             });
         });
 
@@ -275,41 +315,73 @@ pub fn update_lobby_ui(
     mut commands: Commands,
     players: Res<Players>,
     rounds: Res<RoundManager>,
+    settings: Res<AppSettings>,
     sfx: Res<SfxQueue>,
     mut lobby_ui: ResMut<LobbyUiState>,
     list_q: Query<(Entity, Option<&Children>), With<LobbyPlayerList>>,
-    mut header_q: Query<&mut Text, (With<LobbyHeaderCount>, Without<LobbyStartHint>)>,
+    mut header_q: Query<
+        &mut Text,
+        (
+            With<LobbyHeaderCount>,
+            Without<LobbyStartHint>,
+            Without<LobbyConfigText>,
+        ),
+    >,
+    mut cfg_q: Query<
+        &mut Text,
+        (
+            With<LobbyConfigText>,
+            Without<LobbyHeaderCount>,
+            Without<LobbyStartHint>,
+        ),
+    >,
     mut hint_q: Query<
         (&mut Text, &mut TextColor),
-        (With<LobbyStartHint>, Without<LobbyHeaderCount>),
+        (
+            With<LobbyStartHint>,
+            Without<LobbyHeaderCount>,
+            Without<LobbyConfigText>,
+        ),
     >,
 ) {
     let rounds_changed = lobby_ui.rendered_rounds != Some(rounds.total_rounds);
     let mute_changed = lobby_ui.rendered_muted != Some(sfx.muted);
+    let pack_changed = lobby_ui.rendered_pack != Some(settings.game_pack);
+    let chaos_changed = lobby_ui.rendered_chaos != Some(settings.chaos_enabled);
     let players_changed = lobby_ui.rendered_version != Some(players.version);
-    if !players_changed && !rounds_changed && !mute_changed {
+    if !players_changed && !rounds_changed && !mute_changed && !pack_changed && !chaos_changed {
         return;
     }
     lobby_ui.rendered_version = Some(players.version);
     lobby_ui.rendered_rounds = Some(rounds.total_rounds);
     lobby_ui.rendered_muted = Some(sfx.muted);
+    lobby_ui.rendered_pack = Some(settings.game_pack);
+    lobby_ui.rendered_chaos = Some(settings.chaos_enabled);
 
     let connected = players.connected_count();
     for mut text in &mut header_q {
-        text.0 = format!("PLAYERS ({connected})");
+        text.0 = format!("PLAYERS ({connected}/12)");
+    }
+
+    let chaos_label = if settings.chaos_enabled { "ON" } else { "OFF" };
+    for mut text in &mut cfg_q {
+        text.0 = format!(
+            "PACK: {} (P)  |  CHAOS: {chaos_label} (X)  |  ROUNDS: {} (Left/Right)",
+            settings.game_pack.label(),
+            rounds.total_rounds
+        );
     }
 
     let mute_tag = if sfx.muted { "M: unmute" } else { "M: mute" };
-    let r = rounds.total_rounds;
     for (mut text, mut color) in &mut hint_q {
         if connected > 0 {
             text.0 = format!(
-                "Press SPACE to start ({r} rounds, Left/Right to change)  |  F11: fullscreen  |  {mute_tag}"
+                "Press SPACE to start!  |  C: clear offline  |  F11: fullscreen  |  {mute_tag}"
             );
             color.0 = ACCENT_GOLD;
         } else {
             text.0 = format!(
-                "Waiting for players... ({r} rounds, Left/Right to change)  |  F11: fullscreen  |  {mute_tag}"
+                "Waiting for players to join...  |  F11: fullscreen  |  {mute_tag}"
             );
             color.0 = TEXT_MUTED;
         }
@@ -1363,5 +1435,76 @@ fn spawn_score_row(
                     TextColor(ACCENT_GOLD),
                 ));
             });
+        });
+}
+
+// ---------------------------------------------------------------------------
+// PAUSE OVERLAY
+// ---------------------------------------------------------------------------
+
+pub fn sync_pause_overlay(
+    mut commands: Commands,
+    pause: Res<PauseState>,
+    existing: Query<Entity, With<PauseOverlay>>,
+) {
+    if !pause.is_changed() {
+        return;
+    }
+    for e in &existing {
+        commands.entity(e).despawn();
+    }
+    if !pause.paused {
+        return;
+    }
+
+    commands
+        .spawn((
+            PauseOverlay,
+            GlobalZIndex(200),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.03, 0.07, 0.82)),
+        ))
+        .with_children(|backdrop| {
+            backdrop
+                .spawn((
+                    Node {
+                        padding: UiRect::axes(Val::Vw(6.0), Val::Vh(5.0)),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Vh(2.2),
+                        border: UiRect::all(Val::Px(3.0)),
+                        border_radius: BorderRadius::all(Val::Px(24.0)),
+                        ..default()
+                    },
+                    BorderColor::all(ACCENT_GOLD),
+                    BackgroundColor(PANEL_BG),
+                ))
+                .with_children(|card| {
+                    card.spawn((Text::new("PAUSED"), font_vh(8.0), TextColor(ACCENT_GOLD)));
+                    card.spawn((
+                        Text::new("SPACE / ESC  —  Resume Match"),
+                        font_vh(3.4),
+                        TextColor(TEXT_PRIMARY),
+                    ));
+                    card.spawn((
+                        Text::new("R  —  Return to Lobby"),
+                        font_vh(3.2),
+                        TextColor(Color::srgb(0.95, 0.45, 0.45)),
+                    ));
+                    card.spawn((
+                        Text::new("M  —  Toggle Mute   |   F11  —  Toggle Fullscreen"),
+                        font_vh(2.4),
+                        TextColor(TEXT_MUTED),
+                    ));
+                });
         });
 }
