@@ -160,15 +160,27 @@ pub struct FloatingEmote {
     pub color: Color,
 }
 
+pub fn emote_badge(raw: &str) -> (&'static str, Color) {
+    match raw {
+        "🔥" | "fire" => ("FIRE!", Color::srgb(0.95, 0.36, 0.12)),
+        "😂" | "haha" => ("HAHA!", Color::srgb(0.95, 0.77, 0.06)),
+        "👏" | "gg" => ("GG!", Color::srgb(0.18, 0.80, 0.44)),
+        "😱" | "whoa" => ("WHOA!", Color::srgb(0.61, 0.35, 0.71)),
+        "💀" | "rip" => ("RIP!", Color::srgb(0.80, 0.20, 0.26)),
+        _ => ("NICE!", Color::srgb(0.20, 0.60, 0.86)),
+    }
+}
+
 pub fn spawn_queued_emotes(mut commands: Commands, mut queue: ResMut<EmoteQueue>) {
     if queue.pending.is_empty() {
         return;
     }
     let mut rng = rand::rng();
     for (name, emote, color_idx) in queue.pending.drain(..) {
-        let x_pct = rng.random_range(12.0..76.0);
+        let x_pct = rng.random_range(10.0..72.0);
         let y_pct = 86.0;
-        let color = palette_color(color_idx);
+        let player_col = palette_color(color_idx);
+        let (tag, accent_col) = emote_badge(&emote);
         let max_life = 2.2;
 
         commands
@@ -177,7 +189,7 @@ pub fn spawn_queued_emotes(mut commands: Commands, mut queue: ResMut<EmoteQueue>
                     y_pct,
                     life: max_life,
                     max_life,
-                    color,
+                    color: accent_col,
                 },
                 GlobalZIndex(110),
                 Node {
@@ -185,15 +197,29 @@ pub fn spawn_queued_emotes(mut commands: Commands, mut queue: ResMut<EmoteQueue>
                     left: Val::Percent(x_pct),
                     top: Val::Percent(y_pct),
                     padding: UiRect::axes(Val::Px(16.0), Val::Px(8.0)),
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(10.0),
+                    border: UiRect::all(Val::Px(3.0)),
                     border_radius: BorderRadius::all(Val::Px(22.0)),
                     ..default()
                 },
-                BackgroundColor(color),
+                BorderColor::all(player_col),
+                BackgroundColor(accent_col),
             ))
             .with_children(|pill| {
                 pill.spawn((
-                    Text::new(format!("{name} {emote}")),
-                    TextFont::from_font_size(FontSize::Vh(3.2)),
+                    Node {
+                        width: Val::Vh(2.2),
+                        height: Val::Vh(2.2),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BackgroundColor(player_col),
+                ));
+                pill.spawn((
+                    Text::new(format!("{name}: {tag}")),
+                    TextFont::from_font_size(FontSize::Vh(3.0)),
                     TextColor(Color::WHITE),
                 ));
             });

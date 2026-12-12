@@ -915,7 +915,7 @@ pub fn update_playing_ui(
                         ))
                         .with_children(|obj| {
                             if let Some(label) = &e.label {
-                                if label.len() <= 2 {
+                                if matches!(label.as_str(), "*" | "!" | "BOOM!" | "$" | "GEM") {
                                     obj.spawn((
                                         Text::new(label.clone()),
                                         font_vh(2.2),
