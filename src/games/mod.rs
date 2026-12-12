@@ -1,12 +1,14 @@
 //! Microgame abstraction, registry, and shared TV view / award stat models.
 //! All microgames are pure Rust logic (no Bevy ECS queries), making them easy to test.
 
+pub mod black_hole;
 pub mod blind_timer;
 pub mod bomb_pass;
 pub mod brick_brawl;
 pub mod bumper_arena;
 pub mod coin_rush;
 pub mod color_liar;
+pub mod dodgeball;
 pub mod draw_vote;
 pub mod fake_news;
 pub mod goal_rush;
@@ -18,6 +20,7 @@ pub mod lava_tiles;
 pub mod memory_flash;
 pub mod meteor_dodge;
 pub mod most_likely;
+pub mod paint_turf;
 pub mod quick_math;
 pub mod red_light;
 pub mod shake_off;
@@ -142,6 +145,9 @@ pub enum MicrogameKind {
     LavaTiles,
     GoalRush,
     SpotlightStealth,
+    PaintTurf,
+    BlackHole,
+    Dodgeball,
     RedLight,
     MostLikely,
     FakeNews,
@@ -171,6 +177,9 @@ impl MicrogameKind {
             Self::LavaTiles,
             Self::GoalRush,
             Self::SpotlightStealth,
+            Self::PaintTurf,
+            Self::BlackHole,
+            Self::Dodgeball,
             Self::RedLight,
             Self::MostLikely,
             Self::FakeNews,
@@ -200,6 +209,9 @@ impl MicrogameKind {
             Self::LavaTiles => "FLOOR IS LAVA",
             Self::GoalRush => "GOAL RUSH",
             Self::SpotlightStealth => "VAULT HEIST",
+            Self::PaintTurf => "PAINT TURF",
+            Self::BlackHole => "GRAVITY WELL",
+            Self::Dodgeball => "DODGEBALL",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
             Self::MostLikely => "WHO'S MOST LIKELY TO...",
             Self::FakeNews => "FAKE NEWS",
@@ -229,6 +241,9 @@ impl MicrogameKind {
             Self::LavaTiles => "Stay off cracking yellow & red lava tiles — LEAP! over gaps!",
             Self::GoalRush => "Steer & KICK! the soccer ball into the moving golden GOAL!",
             Self::SpotlightStealth => "Steal cyan GEMs & hide on corner SAFE pads from searchlights!",
+            Self::PaintTurf => "Paint the 6x6 board in your color — tap SPLASH! for a 3x3 burst!",
+            Self::BlackHole => "Fight the growing black hole pull & grab cyan orbs!",
+            Self::Dodgeball => "Grab a gold ball, aim with the stick & tap THROW!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
             Self::MostLikely => "Vote for the friend who fits the prompt best!",
             Self::FakeNews => "Write a convincing lie, then spot the real truth!",
@@ -258,6 +273,9 @@ impl MicrogameKind {
             Self::LavaTiles => Box::new(lava_tiles::LavaTiles::new()),
             Self::GoalRush => Box::new(goal_rush::GoalRush::new()),
             Self::SpotlightStealth => Box::new(spotlight_stealth::SpotlightStealth::new()),
+            Self::PaintTurf => Box::new(paint_turf::PaintTurf::new()),
+            Self::BlackHole => Box::new(black_hole::BlackHole::new()),
+            Self::Dodgeball => Box::new(dodgeball::Dodgeball::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
             Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
             Self::FakeNews => Box::new(fake_news::FakeNews::new()),
