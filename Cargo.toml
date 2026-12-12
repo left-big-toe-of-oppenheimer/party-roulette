@@ -1,7 +1,9 @@
 [package]
 name = "party-roulette"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+description = "Local multiplayer TV + phone party game platform with 27 microgames, zero phone app install."
+license = "MIT"
 
 [dependencies]
 bevy = "=0.20.1"
@@ -21,3 +23,10 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Compact, high-performance release binaries for distribution.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
