@@ -156,6 +156,9 @@ impl Microgame for QuickDraw {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Holster up! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::QuickDraw { ready: self.drawn }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         let best_ms = self
             .status
@@ -485,6 +488,16 @@ impl Microgame for OddOneOut {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.pause > 0.0 || self.idx >= self.deck.len() {
+            return crate::games::BotHint::None;
+        }
+        crate::games::BotHint::Choice {
+            correct: ODD_SETS[self.deck[self.idx]].2,
+            num_options: 4,
+            round_token: self.idx,
+        }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total.iter().map(|(k, &v)| (k.clone(), v)).collect()
     }
@@ -659,6 +672,12 @@ impl Microgame for SimonReverse {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::Sequence {
+            active: matches!(self.phase, RevPhase::Input(_)),
+            steps: self.seq.iter().rev().copied().collect(),
+        }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.prog.iter().map(|(k, v)| (k.clone(), v.3)).collect()
     }
@@ -816,6 +835,16 @@ impl Microgame for RhythmTap {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Beat dropped! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        let nearest = ((self.elapsed + BEAT_PERIOD * 0.5) / BEAT_PERIOD).floor() as usize;
+        let target_t = (nearest as f32) * BEAT_PERIOD;
+        let on_beat =
+            (1..=TOTAL_BEATS).contains(&nearest) && (self.elapsed - target_t).abs() <= 0.14;
+        crate::games::BotHint::Hold {
+            should_hold: on_beat,
+            target_secs: None,
+        }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.pts.iter().map(|(k, &v)| (k.clone(), v)).collect()
     }
@@ -954,6 +983,12 @@ impl Microgame for DontBlink {
     }
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Eyes can rest! Check the TV."));
+    }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::Hold {
+            should_hold: self.is_target,
+            target_secs: None,
+        }
     }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.pts.iter().map(|(k, &v)| (k.clone(), v)).collect()

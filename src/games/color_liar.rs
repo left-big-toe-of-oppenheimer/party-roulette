@@ -215,6 +215,17 @@ impl Microgame for ColorLiar {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.pause_timer > 0.0 {
+            return crate::games::BotHint::None;
+        }
+        crate::games::BotHint::Choice {
+            correct: self.ink_idx,
+            num_options: COLORS.len(),
+            round_token: self.prompt_index,
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total_pts
             .iter()

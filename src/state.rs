@@ -349,6 +349,7 @@ pub struct Player {
     pub name: String,
     pub color_idx: usize,
     pub connected: bool,
+    pub is_bot: bool,
     pub total_score: i32,
     pub last_round_score: i32,
     pub stats: AwardStats,
@@ -385,11 +386,44 @@ impl Players {
             name,
             color_idx,
             connected: true,
+            is_bot: false,
             total_score: 0,
             last_round_score: 0,
             stats: AwardStats::default(),
         });
         &self.list[self.list.len() - 1]
+    }
+
+    /// Synchronizes AI bot players in the roster to match `count` and `skill`.
+    pub fn sync_bots(&mut self, count: usize, skill: crate::config::BotSkill) {
+        let count = count.min(6);
+        let existing_bots: Vec<(String, String)> = self
+            .list
+            .iter()
+            .filter(|p| p.is_bot)
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect();
+        let desired: Vec<(String, String)> = (1..=count)
+            .map(|i| (format!("bot-{i}"), format!("BOT-{i} [{}]", skill.label())))
+            .collect();
+        if existing_bots == desired {
+            return;
+        }
+        self.list.retain(|p| !p.is_bot);
+        for (id, name) in desired {
+            let color_idx = self.list.len();
+            self.list.push(Player {
+                id,
+                name,
+                color_idx,
+                connected: true,
+                is_bot: true,
+                total_score: 0,
+                last_round_score: 0,
+                stats: AwardStats::default(),
+            });
+        }
+        self.version = self.version.wrapping_add(1);
     }
 
     pub fn mark_left(&mut self, id: &str) {
@@ -708,6 +742,14 @@ pub struct PauseState {
     pub paused: bool,
 }
 
+/// Interactive Lobby overlay state for picking a single minigame or building a custom playlist.
+#[derive(Resource, Default)]
+pub struct LobbyMenuState {
+    pub open: bool,
+    pub cursor: usize,
+    pub version: u64,
+}
+
 /// Manages round order, round index, and phase timers.
 #[derive(Resource)]
 pub struct RoundManager {
@@ -738,11 +780,20 @@ impl Default for RoundManager {
     }
 }
 
+/// Sampling weight for Traditional Roulette mode: strongly favors never-played games,
+/// smoothly decaying as a game is played more often.
+pub fn roulette_weight(play_count: u32) -> f64 {
+    16.0 / ((play_count as f64) + 1.0).powi(2)
+}
+
 impl RoundManager {
-    pub fn start_new_match(
+    /// Builds a match queue using weighted random sampling without replacement
+    /// that strongly favors never-played and least-played minigames.
+    pub fn start_new_match_weighted(
         &mut self,
         total_rounds: usize,
         mut pool: Vec<MicrogameKind>,
+        play_history: &HashMap<String, u32>,
         chaos_enabled: bool,
     ) {
         if pool.is_empty() {
@@ -750,23 +801,62 @@ impl RoundManager {
         }
         let mut rng = rand::rng();
         let mut queue = Vec::with_capacity(total_rounds);
+        let mut virtual_counts: HashMap<MicrogameKind, u32> = pool
+            .iter()
+            .map(|&k| (k, play_history.get(k.name()).copied().unwrap_or(0)))
+            .collect();
+
         while queue.len() < total_rounds {
-            pool.shuffle(&mut rng);
-            for &kind in &pool {
-                if queue.len() < total_rounds {
-                    queue.push(kind);
+            let mut remaining = pool.clone();
+            while !remaining.is_empty() && queue.len() < total_rounds {
+                let total_w: f64 = remaining
+                    .iter()
+                    .map(|k| roulette_weight(virtual_counts.get(k).copied().unwrap_or(0)))
+                    .sum();
+                let mut roll = rng.random_range(0.0..total_w.max(1e-6));
+                let mut pick_idx = remaining.len() - 1;
+                for (i, k) in remaining.iter().enumerate() {
+                    let w = roulette_weight(virtual_counts.get(k).copied().unwrap_or(0));
+                    if roll <= w {
+                        pick_idx = i;
+                        break;
+                    }
+                    roll -= w;
                 }
+                let chosen = remaining.swap_remove(pick_idx);
+                *virtual_counts.entry(chosen).or_insert(0) += 1;
+                queue.push(chosen);
             }
         }
+        self.start_custom_queue(queue, chaos_enabled);
+    }
+
+    /// Starts a match with an explicit ordered sequence of minigames (Single Game or Custom Playlist).
+    pub fn start_custom_queue(&mut self, queue: Vec<MicrogameKind>, chaos_enabled: bool) {
+        let queue = if queue.is_empty() {
+            vec![MicrogameKind::SwordDuel]
+        } else {
+            queue
+        };
+        self.total_rounds = queue.len();
         self.queue = queue;
         self.round_index = 0;
-        self.total_rounds = total_rounds;
         self.chaos_enabled = chaos_enabled;
         self.current_kind = None;
         self.current_modifier = ChaosModifier::None;
         self.phase_timer = 0.0;
         self.last_game_name.clear();
         self.last_round_scores.clear();
+    }
+
+    #[cfg(test)]
+    pub fn start_new_match(
+        &mut self,
+        total_rounds: usize,
+        pool: Vec<MicrogameKind>,
+        chaos_enabled: bool,
+    ) {
+        self.start_new_match_weighted(total_rounds, pool, &HashMap::new(), chaos_enabled);
     }
 
     /// Pops the next microgame kind for the upcoming round, or None if the match is over.
@@ -934,5 +1024,46 @@ mod tests {
         assert_eq!(mirrored["dx"].as_f64(), Some(-0.75));
         assert_eq!(mirrored["dy"].as_f64(), Some(0.5));
         assert_eq!(mirrored["dash"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn weighted_roulette_strongly_favors_unplayed_games() {
+        let mut history = HashMap::new();
+        let pool = vec![
+            MicrogameKind::SwordDuel,
+            MicrogameKind::QuicksandPit,
+            MicrogameKind::ColorLiar,
+            MicrogameKind::BumperArena,
+        ];
+        // Mark 3 games as heavily played, leave QuicksandPit never played!
+        history.insert(MicrogameKind::SwordDuel.name().to_string(), 8);
+        history.insert(MicrogameKind::ColorLiar.name().to_string(), 8);
+        history.insert(MicrogameKind::BumperArena.name().to_string(), 8);
+
+        let mut picked_unplayed = 0usize;
+        for _ in 0..80 {
+            let mut rm = RoundManager::default();
+            rm.start_new_match_weighted(1, pool.clone(), &history, false);
+            if rm.advance_round() == Some(MicrogameKind::QuicksandPit) {
+                picked_unplayed += 1;
+            }
+        }
+        // Weight of unplayed (16.0) vs 3 played-8-times (3 * 16/81 = 0.59): > 96% expected!
+        assert!(
+            picked_unplayed >= 65,
+            "expected unplayed game to be picked almost every time, got {picked_unplayed}/80"
+        );
+    }
+
+    #[test]
+    fn sync_bots_adds_and_updates_without_touching_humans() {
+        let mut players = Players::default();
+        players.upsert_join("h1".into(), "Alice".into());
+        players.sync_bots(3, crate::config::BotSkill::Hard);
+        assert_eq!(players.list.len(), 4);
+        assert_eq!(players.list.iter().filter(|p| p.is_bot).count(), 3);
+        players.sync_bots(1, crate::config::BotSkill::Pro);
+        assert_eq!(players.list.len(), 2);
+        assert!(players.list[1].name.contains("PRO"));
     }
 }

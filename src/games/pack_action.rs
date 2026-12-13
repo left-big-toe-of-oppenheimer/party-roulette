@@ -33,8 +33,64 @@ fn is_dash(json: &serde_json::Value) -> bool {
 }
 
 // ===========================================================================
-// 1. SWORD DUEL
+// 1. SWORD DUEL (Physical Sweeping Blades, Parry Clashes & Mutual Knockback)
 // ===========================================================================
+
+const SWING_DURATION: f32 = 0.26;
+const SWING_HALF_ARC: f32 = 1.05; // radians (~60 deg each side)
+const BLADE_START_R: f32 = 0.036;
+const BLADE_TIP_R: f32 = 0.128;
+
+fn point_seg_dist_sq(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let abx = bx - ax;
+    let aby = by - ay;
+    let ab2 = abx * abx + aby * aby;
+    if ab2 <= 1e-8 {
+        return (px - ax).powi(2) + (py - ay).powi(2);
+    }
+    let t = (((px - ax) * abx + (py - ay) * aby) / ab2).clamp(0.0, 1.0);
+    let cx = ax + abx * t;
+    let cy = ay + aby * t;
+    (px - cx).powi(2) + (py - cy).powi(2)
+}
+
+fn seg_seg_dist_sq(
+    a1: (f32, f32),
+    a2: (f32, f32),
+    b1: (f32, f32),
+    b2: (f32, f32),
+) -> (f32, (f32, f32)) {
+    // Check proper segment intersection first.
+    let d1x = a2.0 - a1.0;
+    let d1y = a2.1 - a1.1;
+    let d2x = b2.0 - b1.0;
+    let d2y = b2.1 - b1.1;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom.abs() > 1e-6 {
+        let rx = b1.0 - a1.0;
+        let ry = b1.1 - a1.1;
+        let t = (rx * d2y - ry * d2x) / denom;
+        let u = (rx * d1y - ry * d1x) / denom;
+        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+            return (0.0, (a1.0 + d1x * t, a1.1 + d1y * t));
+        }
+    }
+    // Otherwise take minimum endpoint-to-segment distance.
+    let d_a1 = point_seg_dist_sq(a1.0, a1.1, b1.0, b1.1, b2.0, b2.1);
+    let d_a2 = point_seg_dist_sq(a2.0, a2.1, b1.0, b1.1, b2.0, b2.1);
+    let d_b1 = point_seg_dist_sq(b1.0, b1.1, a1.0, a1.1, a2.0, a2.1);
+    let d_b2 = point_seg_dist_sq(b2.0, b2.1, a1.0, a1.1, a2.0, a2.1);
+    let min_d = d_a1.min(d_a2).min(d_b1).min(d_b2);
+    let mid = ((a2.0 + b2.0) * 0.5, (a2.1 + b2.1) * 0.5);
+    (min_d, mid)
+}
+
+#[derive(Debug, Clone)]
+struct ClashSpark {
+    x: f32,
+    y: f32,
+    timer: f32,
+}
 
 #[derive(Debug, Clone)]
 struct Duelist {
@@ -43,24 +99,44 @@ struct Duelist {
     rgb: (f32, f32, f32),
     x: f32,
     y: f32,
+    vx: f32,
+    vy: f32,
     ix: f32,
     iy: f32,
-    fx: f32,
-    fy: f32,
+    aim_angle: f32,
+    blade_angle: f32,
+    swing_timer: f32,
+    swing_dir: f32,
     slash_cd: f32,
-    slash_vis: f32,
+    parry_cd: f32,
     shield: f32,
     hits: u32,
+    parries: u32,
+}
+
+impl Duelist {
+    fn blade_segment(&self) -> ((f32, f32), (f32, f32)) {
+        let c = self.blade_angle.cos();
+        let s = self.blade_angle.sin();
+        (
+            (self.x + c * BLADE_START_R, self.y + s * BLADE_START_R),
+            (self.x + c * BLADE_TIP_R, self.y + s * BLADE_TIP_R),
+        )
+    }
 }
 
 pub struct SwordDuel {
     duelists: Vec<Duelist>,
+    sparks: Vec<ClashSpark>,
+    clash_banner_t: f32,
 }
 
 impl SwordDuel {
     pub fn new() -> Self {
         Self {
             duelists: Vec::new(),
+            sparks: Vec::new(),
+            clash_banner_t: 0.0,
         }
     }
 }
@@ -83,28 +159,36 @@ impl Microgame for SwordDuel {
     }
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
         self.duelists.clear();
+        self.sparks.clear();
+        self.clash_banner_t = 0.0;
         let n = players.len().max(1);
         for (i, p) in players.iter().enumerate() {
             let a = (i as f32 / n as f32) * std::f32::consts::TAU;
             let r = if n == 1 { 0.0 } else { 0.30 };
+            let facing = (-a.sin()).atan2(-a.cos());
             self.duelists.push(Duelist {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 rgb: p.color_rgb,
                 x: 0.5 + a.cos() * r,
                 y: 0.5 + a.sin() * r,
+                vx: 0.0,
+                vy: 0.0,
                 ix: 0.0,
                 iy: 0.0,
-                fx: -a.cos(),
-                fy: -a.sin(),
+                aim_angle: facing,
+                blade_angle: facing + 0.55,
+                swing_timer: 0.0,
+                swing_dir: 1.0,
                 slash_cd: 0.0,
-                slash_vis: 0.0,
+                parry_cd: 0.0,
                 shield: 0.4,
                 hits: 0,
+                parries: 0,
             });
         }
         outbox.broadcast(ServerMsg::pad(
-            "Close in & tap SLASH! to strike rivals (+45 pts)!",
+            "Sweep your sword with SLASH! Clash blades to PARRY & knock back!",
             "SLASH!",
         ));
     }
@@ -117,27 +201,17 @@ impl Microgame for SwordDuel {
             self.duelists[idx].iy = iy;
             let len = (ix * ix + iy * iy).sqrt();
             if len > 0.15 {
-                self.duelists[idx].fx = ix / len;
-                self.duelists[idx].fy = iy / len;
+                self.duelists[idx].aim_angle = iy.atan2(ix);
             }
         }
         if is_dash(json) && self.duelists[idx].slash_cd <= 0.0 {
-            self.duelists[idx].slash_cd = 0.65;
-            self.duelists[idx].slash_vis = 0.20;
-            let sx = self.duelists[idx].x + self.duelists[idx].fx * 0.085;
-            let sy = self.duelists[idx].y + self.duelists[idx].fy * 0.085;
-            let mut got = 0u32;
-            for j in 0..self.duelists.len() {
-                if j == idx || self.duelists[j].shield > 0.0 {
-                    continue;
-                }
-                let d2 = (self.duelists[j].x - sx).powi(2) + (self.duelists[j].y - sy).powi(2);
-                if d2 <= 0.095_f32.powi(2) {
-                    self.duelists[j].shield = 1.1;
-                    got += 1;
-                }
-            }
-            self.duelists[idx].hits += got;
+            let d = &mut self.duelists[idx];
+            d.slash_cd = 0.55;
+            d.swing_timer = SWING_DURATION;
+            d.swing_dir = -d.swing_dir;
+            // Small forward lunge impulse when swinging.
+            d.vx += d.aim_angle.cos() * 0.22;
+            d.vy += d.aim_angle.sin() * 0.22;
         }
     }
     fn on_player_leave(&mut self, id: &PlayerId, _outbox: &mut Outbox) {
@@ -147,12 +221,130 @@ impl Microgame for SwordDuel {
         }
     }
     fn update(&mut self, dt: f32, _outbox: &mut Outbox) -> bool {
+        self.clash_banner_t = (self.clash_banner_t - dt).max(0.0);
+        for sp in &mut self.sparks {
+            sp.timer -= dt;
+        }
+        self.sparks.retain(|sp| sp.timer > 0.0);
+
+        let drag = (-7.5 * dt).exp();
         for d in &mut self.duelists {
             d.slash_cd = (d.slash_cd - dt).max(0.0);
-            d.slash_vis = (d.slash_vis - dt).max(0.0);
+            d.parry_cd = (d.parry_cd - dt).max(0.0);
             d.shield = (d.shield - dt).max(0.0);
-            d.x = (d.x + d.ix * 0.34 * dt).clamp(0.05, 0.95);
-            d.y = (d.y + d.iy * 0.34 * dt).clamp(0.05, 0.95);
+
+            // Integrate velocity (knockback + lunge) and thumbstick movement.
+            d.vx *= drag;
+            d.vy *= drag;
+            d.x = (d.x + (d.ix * 0.34 + d.vx) * dt).clamp(0.05, 0.95);
+            d.y = (d.y + (d.iy * 0.34 + d.vy) * dt).clamp(0.05, 0.95);
+
+            // Advance physical sword angle.
+            if d.swing_timer > 0.0 {
+                d.swing_timer = (d.swing_timer - dt).max(0.0);
+                let prog = 1.0 - (d.swing_timer / SWING_DURATION);
+                let sweep = -SWING_HALF_ARC + prog * (SWING_HALF_ARC * 2.0);
+                d.blade_angle = d.aim_angle + sweep * d.swing_dir;
+            } else {
+                // Guard stance: sword rests angled beside the duelist's facing direction.
+                d.blade_angle = d.aim_angle + 0.55 * d.swing_dir;
+            }
+        }
+
+        // 1) Simultaneous Blade-vs-Blade PARRY CLASH check!
+        let n = self.duelists.len();
+        let mut parried = vec![false; n];
+        for i in 0..n {
+            if self.duelists[i].swing_timer <= 0.0 || self.duelists[i].parry_cd > 0.0 {
+                continue;
+            }
+            let seg_i = self.duelists[i].blade_segment();
+            for j in (i + 1)..n {
+                if self.duelists[j].swing_timer <= 0.0 || self.duelists[j].parry_cd > 0.0 {
+                    continue;
+                }
+                let seg_j = self.duelists[j].blade_segment();
+                let (dist_sq, mut clash_pt) = seg_seg_dist_sq(seg_i.0, seg_i.1, seg_j.0, seg_j.1);
+                // Also detect continuous arc clash when both duelists swing head-on within blade reach,
+                // preventing discrete timestep tunneling on simultaneous slashes.
+                let dx = self.duelists[j].x - self.duelists[i].x;
+                let dy = self.duelists[j].y - self.duelists[i].y;
+                let center_dist = (dx * dx + dy * dy).sqrt().max(0.001);
+                let nx = dx / center_dist;
+                let ny = dy / center_dist;
+                let i_faces_j = self.duelists[i].aim_angle.cos() * nx
+                    + self.duelists[i].aim_angle.sin() * ny
+                    > 0.35;
+                let j_faces_i = self.duelists[j].aim_angle.cos() * (-nx)
+                    + self.duelists[j].aim_angle.sin() * (-ny)
+                    > 0.35;
+                let arc_clash = center_dist <= BLADE_TIP_R * 1.65 && i_faces_j && j_faces_i;
+                if dist_sq <= 0.042_f32.powi(2) || arc_clash {
+                    if arc_clash && dist_sq > 0.042_f32.powi(2) {
+                        clash_pt = (
+                            (self.duelists[i].x + self.duelists[j].x) * 0.5,
+                            (self.duelists[i].y + self.duelists[j].y) * 0.5,
+                        );
+                    }
+                    parried[i] = true;
+                    parried[j] = true;
+                    // Mutual knockback impulse pushing both duelists apart.
+                    let impulse = 0.95;
+                    self.duelists[i].vx -= nx * impulse;
+                    self.duelists[i].vy -= ny * impulse;
+                    self.duelists[j].vx += nx * impulse;
+                    self.duelists[j].vy += ny * impulse;
+                    self.duelists[i].swing_timer = 0.0;
+                    self.duelists[j].swing_timer = 0.0;
+                    self.duelists[i].parry_cd = 0.35;
+                    self.duelists[j].parry_cd = 0.35;
+                    self.duelists[i].shield = self.duelists[i].shield.max(0.28);
+                    self.duelists[j].shield = self.duelists[j].shield.max(0.28);
+                    self.duelists[i].parries += 1;
+                    self.duelists[j].parries += 1;
+                    self.sparks.push(ClashSpark {
+                        x: clash_pt.0,
+                        y: clash_pt.1,
+                        timer: 0.35,
+                    });
+                    self.clash_banner_t = 0.85;
+                }
+            }
+        }
+
+        // 2) Blade-vs-Body HIT check for unparried active swings.
+        for i in 0..n {
+            if parried[i] || self.duelists[i].swing_timer <= 0.0 {
+                continue;
+            }
+            let (hilt, tip) = self.duelists[i].blade_segment();
+            let mut hit_any = false;
+            for j in 0..n {
+                if i == j || self.duelists[j].shield > 0.0 {
+                    continue;
+                }
+                let d2 = point_seg_dist_sq(
+                    self.duelists[j].x,
+                    self.duelists[j].y,
+                    hilt.0,
+                    hilt.1,
+                    tip.0,
+                    tip.1,
+                );
+                if d2 <= (0.036 + 0.016_f32).powi(2) {
+                    let dx = self.duelists[j].x - self.duelists[i].x;
+                    let dy = self.duelists[j].y - self.duelists[i].y;
+                    let len = (dx * dx + dy * dy).sqrt().max(0.01);
+                    self.duelists[j].vx += (dx / len) * 0.75;
+                    self.duelists[j].vy += (dy / len) * 0.75;
+                    self.duelists[j].shield = 1.05;
+                    self.duelists[i].hits += 1;
+                    hit_any = true;
+                }
+            }
+            if hit_any {
+                self.duelists[i].swing_timer = 0.0;
+            }
         }
         false
     }
@@ -162,23 +354,41 @@ impl Microgame for SwordDuel {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.duelists
             .iter()
-            .map(|d| (d.id.clone(), (d.hits as i32) * 45))
+            .map(|d| (d.id.clone(), (d.hits as i32) * 45 + (d.parries as i32) * 10))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
         let mut entities = Vec::new();
         for d in &self.duelists {
-            if d.slash_vis > 0.0 {
+            let swinging = d.swing_timer > 0.0;
+            let (hilt, tip) = d.blade_segment();
+            // Render physical sword blade as 4 segments from hilt to tip.
+            for seg in 0..4 {
+                let t = (seg as f32) / 3.0;
+                let bx = hilt.0 + (tip.0 - hilt.0) * t;
+                let by = hilt.1 + (tip.1 - hilt.1) * t;
+                let (rad, rgb) = if seg == 0 {
+                    (0.013, (0.85, 0.68, 0.22)) // golden crossguard hilt
+                } else if swinging {
+                    (0.015, (1.0, 0.96, 0.55)) // glowing steel swing
+                } else {
+                    (0.011, (0.78, 0.84, 0.92)) // steel guard blade
+                };
                 entities.push(ArenaEntity {
-                    x: d.x + d.fx * 0.085,
-                    y: d.y + d.fy * 0.085,
-                    radius: 0.062,
-                    rgb: (0.98, 0.90, 0.30),
+                    x: bx,
+                    y: by,
+                    radius: rad,
+                    rgb,
                     label: None,
                     is_circle: true,
-                    border_rgb: Some((1.0, 1.0, 1.0)),
+                    border_rgb: if swinging && seg == 3 {
+                        Some((1.0, 1.0, 1.0))
+                    } else {
+                        None
+                    },
                 });
             }
+            // Duelist body
             entities.push(ArenaEntity {
                 x: d.x,
                 y: d.y,
@@ -188,20 +398,32 @@ impl Microgame for SwordDuel {
                 is_circle: true,
                 border_rgb: Some((1.0, 1.0, 1.0)),
             });
+        }
+        // Render golden PARRY CLASH sparks!
+        for sp in &self.sparks {
             entities.push(ArenaEntity {
-                x: d.x + d.fx * 0.045,
-                y: d.y + d.fy * 0.045,
-                radius: 0.011,
-                rgb: (1.0, 1.0, 1.0),
-                label: None,
+                x: sp.x,
+                y: sp.y,
+                radius: 0.045 * (sp.timer / 0.35).clamp(0.4, 1.0),
+                rgb: (1.0, 0.92, 0.25),
+                label: Some("PARRY!".into()),
                 is_circle: true,
-                border_rgb: None,
+                border_rgb: Some((1.0, 1.0, 1.0)),
             });
         }
         TvView {
-            headline: "SWORD DUEL!".to_string(),
-            subtext: "Aim & tap SLASH! to strike rivals (+45 pts per hit)!".to_string(),
-            banner_rgb: (0.44, 0.16, 0.22),
+            headline: if self.clash_banner_t > 0.0 {
+                "CLASH! PARRY!".to_string()
+            } else {
+                "SWORD DUEL!".to_string()
+            },
+            subtext: "Sweep your blade with SLASH! Simultaneous swings PARRY & knock both back!"
+                .to_string(),
+            banner_rgb: if self.clash_banner_t > 0.0 {
+                (0.75, 0.58, 0.10)
+            } else {
+                (0.44, 0.16, 0.22)
+            },
             spotlight: None,
             entries: Vec::new(),
             gallery: Vec::new(),
@@ -1285,12 +1507,59 @@ mod tests {
         g.on_enter(&ps, &mut out);
         g.duelists[0].x = 0.5;
         g.duelists[0].y = 0.5;
-        g.duelists[0].fx = 1.0;
-        g.duelists[0].fy = 0.0;
-        g.duelists[1].x = 0.58;
+        g.duelists[0].aim_angle = 0.0;
+        g.duelists[1].x = 0.59;
         g.duelists[1].y = 0.5;
         g.duelists[1].shield = 0.0;
         g.on_input(&"p1".into(), &json!({"dash": true}), &mut out);
+        // Step through the swing arc so the physical blade sweeps across p2.
+        for _ in 0..8 {
+            g.update(0.03, &mut out);
+        }
         assert_eq!(g.duelists[0].hits, 1);
+    }
+
+    #[test]
+    fn sword_duel_simultaneous_swing_triggers_parry_and_mutual_knockback() {
+        let mut g = SwordDuel::new();
+        let mut out = Outbox::default();
+        let ps = vec![
+            PlayerSnapshot {
+                id: "p1".into(),
+                name: "A".into(),
+                color_rgb: (1.0, 0.0, 0.0),
+                color_hex: "#f00",
+                connected: true,
+            },
+            PlayerSnapshot {
+                id: "p2".into(),
+                name: "B".into(),
+                color_rgb: (0.0, 0.0, 1.0),
+                color_hex: "#00f",
+                connected: true,
+            },
+        ];
+        g.on_enter(&ps, &mut out);
+        g.duelists[0].x = 0.44;
+        g.duelists[0].y = 0.50;
+        g.duelists[0].aim_angle = 0.0;
+        g.duelists[0].shield = 0.0;
+        g.duelists[1].x = 0.56;
+        g.duelists[1].y = 0.50;
+        g.duelists[1].aim_angle = std::f32::consts::PI;
+        g.duelists[1].shield = 0.0;
+
+        // Both duelists swing simultaneously!
+        g.on_input(&"p1".into(), &json!({"dash": true}), &mut out);
+        g.on_input(&"p2".into(), &json!({"dash": true}), &mut out);
+        for _ in 0..10 {
+            g.update(0.025, &mut out);
+        }
+        assert_eq!(g.duelists[0].hits, 0, "parry should block damage");
+        assert_eq!(g.duelists[1].hits, 0, "parry should block damage");
+        assert!(g.duelists[0].parries >= 1, "p1 should register a parry");
+        assert!(g.duelists[1].parries >= 1, "p2 should register a parry");
+        assert!(g.duelists[0].x < 0.43, "p1 should be knocked back left");
+        assert!(g.duelists[1].x > 0.57, "p2 should be knocked back right");
     }
 }

@@ -224,6 +224,17 @@ impl Microgame for QuickMath {
         outbox.broadcast(ServerMsg::wait("Pencils down! Check the TV."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.pause_timer > 0.0 {
+            return crate::games::BotHint::None;
+        }
+        crate::games::BotHint::Choice {
+            correct: self.question.correct_idx,
+            num_options: 4,
+            round_token: self.q_index,
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total_pts
             .iter()

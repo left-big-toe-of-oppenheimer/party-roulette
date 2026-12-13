@@ -622,25 +622,52 @@ impl Microgame for Crossfire {
 // 10. QUICKSAND PIT (Slow Pools + Rolling Boulders)
 // ===========================================================================
 
+#[derive(Debug, Clone)]
+struct SandPool {
+    base_x: f32,
+    base_y: f32,
+    x: f32,
+    y: f32,
+    phase: f32,
+    orbit: f32,
+}
+
 pub struct QuicksandPit {
     players: Vec<Survivor>,
     boulders: Vec<Bullet>,
+    pools: Vec<SandPool>,
+    elapsed: f32,
     spawn_t: f32,
     linger: Option<f32>,
     initial: usize,
 }
 
-const SAND_POOLS: [(f32, f32); 3] = [(0.30, 0.35), (0.70, 0.35), (0.50, 0.72)];
+const INITIAL_SAND_POOLS: [(f32, f32, f32); 3] = [
+    (0.28, 0.34, 0.0),
+    (0.72, 0.34, 2.1),
+    (0.50, 0.72, 4.2),
+];
 
 impl QuicksandPit {
     pub fn new() -> Self {
         Self {
             players: Vec::new(),
             boulders: Vec::new(),
+            pools: Vec::new(),
+            elapsed: 0.0,
             spawn_t: 0.9,
             linger: None,
             initial: 0,
         }
+    }
+
+    fn difficulty(&self) -> f32 {
+        // Scales smoothly from 0.0 at t=0s to 1.0 at t=18s.
+        (self.elapsed / 18.0).clamp(0.0, 1.0)
+    }
+
+    fn pool_radius(&self) -> f32 {
+        0.105 + self.difficulty() * 0.068
     }
 }
 
@@ -663,11 +690,23 @@ impl Microgame for QuicksandPit {
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
         self.players = spawn_survivors(players, 0.16);
         self.boulders.clear();
-        self.spawn_t = 0.8;
+        self.pools = INITIAL_SAND_POOLS
+            .iter()
+            .map(|&(x, y, phase)| SandPool {
+                base_x: x,
+                base_y: y,
+                x,
+                y,
+                phase,
+                orbit: 0.045,
+            })
+            .collect();
+        self.elapsed = 0.0;
+        self.spawn_t = 0.75;
         self.linger = None;
         self.initial = players.len();
         outbox.broadcast(ServerMsg::pad(
-            "Avoid tan QUICKSAND slow zones & dodge rolling boulders!",
+            "Quicksand pulls you IN & hazards speed up! Use DASH! to escape!",
             "DASH!",
         ));
     }
@@ -682,23 +721,89 @@ impl Microgame for QuicksandPit {
             *l -= dt;
             return *l <= 0.0;
         }
+        self.elapsed += dt;
+        let diff = self.difficulty();
+        let pool_r = self.pool_radius();
+
+        // Spawn extra shifting quicksand pools at t=6s and t=12s to tighten safe space.
+        if self.elapsed >= 6.0 && self.pools.len() < 4 {
+            self.pools.push(SandPool {
+                base_x: 0.50,
+                base_y: 0.25,
+                x: 0.50,
+                y: 0.25,
+                phase: 1.0,
+                orbit: 0.055,
+            });
+        }
+        if self.elapsed >= 12.0 && self.pools.len() < 5 {
+            self.pools.push(SandPool {
+                base_x: 0.24,
+                base_y: 0.72,
+                x: 0.24,
+                y: 0.72,
+                phase: 3.1,
+                orbit: 0.055,
+            });
+        }
+
+        // Slowly drift quicksand pools so camping a fixed spot stops working.
+        let drift_speed = 0.55 + diff * 0.95;
+        for pool in &mut self.pools {
+            pool.phase += dt * drift_speed;
+            pool.x = (pool.base_x + pool.phase.cos() * pool.orbit).clamp(0.14, 0.86);
+            pool.y = (pool.base_y + pool.phase.sin() * pool.orbit).clamp(0.14, 0.86);
+        }
+
+        // Escalating boulder spawn cadence & speed; vertical + diagonal boulders unlock over time.
         self.spawn_t -= dt;
         if self.spawn_t <= 0.0 {
-            self.spawn_t = 0.85;
+            self.spawn_t = (0.82 - diff * 0.48).clamp(0.32, 0.82);
             let mut rng = rand::rng();
-            let y = rng.random_range(0.10..=0.90);
-            let left = rng.random_bool(0.5);
-            self.boulders.push(Bullet {
-                x: if left { 0.02 } else { 0.98 },
-                y,
-                vx: if left { 0.36 } else { -0.36 },
-                vy: 0.0,
-            });
+            let speed = 0.34 + diff * 0.30;
+            let count = if diff > 0.68 && rng.random_bool(0.35) { 2 } else { 1 };
+            for _ in 0..count {
+                let vertical = diff > 0.30 && rng.random_bool(0.42);
+                if vertical {
+                    let x = rng.random_range(0.08..=0.92);
+                    let top = rng.random_bool(0.5);
+                    let vx = if diff > 0.55 {
+                        rng.random_range(-0.14..=0.14)
+                    } else {
+                        0.0
+                    };
+                    self.boulders.push(Bullet {
+                        x,
+                        y: if top { 0.02 } else { 0.98 },
+                        vx,
+                        vy: if top { speed } else { -speed },
+                    });
+                } else {
+                    let y = rng.random_range(0.08..=0.92);
+                    let left = rng.random_bool(0.5);
+                    let vy = if diff > 0.55 {
+                        rng.random_range(-0.14..=0.14)
+                    } else {
+                        0.0
+                    };
+                    self.boulders.push(Bullet {
+                        x: if left { 0.02 } else { 0.98 },
+                        y,
+                        vx: if left { speed } else { -speed },
+                        vy,
+                    });
+                }
+            }
         }
         for b in &mut self.boulders {
             b.x += b.vx * dt;
+            b.y += b.vy * dt;
         }
-        self.boulders.retain(|b| (-0.08..=1.08).contains(&b.x));
+        self.boulders
+            .retain(|b| (-0.08..=1.08).contains(&b.x) && (-0.08..=1.08).contains(&b.y));
+
+        let pull_strength = 0.09 + diff * 0.14;
+        let sand_speed = 0.14 - diff * 0.05;
         for p in &mut self.players {
             if !p.alive {
                 continue;
@@ -706,13 +811,26 @@ impl Microgame for QuicksandPit {
             p.survived += dt;
             p.dash = (p.dash - dt).max(0.0);
             p.dash_cd = (p.dash_cd - dt).max(0.0);
-            let in_sand = SAND_POOLS
-                .iter()
-                .any(|&(sx, sy)| (p.x - sx).powi(2) + (p.y - sy).powi(2) <= 0.13_f32.powi(2));
-            let base = if in_sand { 0.13 } else { 0.35 };
-            let spd = if p.dash > 0.0 { 0.52 } else { base };
-            p.x = (p.x + p.ix * spd * dt).clamp(0.05, 0.95);
-            p.y = (p.y + p.iy * spd * dt).clamp(0.05, 0.95);
+            let mut in_sand = false;
+            let mut pull_x = 0.0_f32;
+            let mut pull_y = 0.0_f32;
+            for pool in &self.pools {
+                let dx = pool.x - p.x;
+                let dy = pool.y - p.y;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= pool_r * pool_r {
+                    in_sand = true;
+                    let d = d2.sqrt().max(0.01);
+                    let factor = 1.0 - (d / pool_r) * 0.45;
+                    pull_x += (dx / d) * pull_strength * factor;
+                    pull_y += (dy / d) * pull_strength * factor;
+                }
+            }
+            let base = if in_sand { sand_speed } else { 0.35 };
+            let spd = if p.dash > 0.0 { 0.54 } else { base };
+            let pull_mult = if p.dash > 0.0 { 0.2 } else { 1.0 };
+            p.x = (p.x + (p.ix * spd + pull_x * pull_mult) * dt).clamp(0.05, 0.95);
+            p.y = (p.y + (p.iy * spd + pull_y * pull_mult) * dt).clamp(0.05, 0.95);
             if self
                 .boulders
                 .iter()
@@ -734,16 +852,18 @@ impl Microgame for QuicksandPit {
         survival_scores(&self.players)
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
-        let mut entities: Vec<ArenaEntity> = SAND_POOLS
+        let pool_r = self.pool_radius();
+        let mut entities: Vec<ArenaEntity> = self
+            .pools
             .iter()
-            .map(|&(sx, sy)| ArenaEntity {
-                x: sx,
-                y: sy,
-                radius: 0.13,
+            .map(|pool| ArenaEntity {
+                x: pool.x,
+                y: pool.y,
+                radius: pool_r,
                 rgb: (0.62, 0.48, 0.24),
                 label: None,
                 is_circle: true,
-                border_rgb: Some((0.82, 0.68, 0.36)),
+                border_rgb: Some((0.86, 0.70, 0.34)),
             })
             .collect();
         for b in &self.boulders {
@@ -768,9 +888,13 @@ impl Microgame for QuicksandPit {
                 border_rgb: Some((1.0, 1.0, 1.0)),
             });
         }
+        let intensity = 1.0 + self.difficulty() * 1.5;
         TvView {
             headline: "QUICKSAND PIT!".to_string(),
-            subtext: "Stay out of slow sand pools & dodge rolling boulders!".to_string(),
+            subtext: format!(
+                "DANGER x{intensity:.1}  |  {} drifting sand pools pull you in — DASH! to escape!",
+                self.pools.len()
+            ),
             banner_rgb: (0.50, 0.36, 0.14),
             spotlight: None,
             entries: Vec::new(),
@@ -1167,5 +1291,36 @@ mod tests {
         g.zapping = 0.5;
         g.update(0.1, &mut out);
         assert!(!g.players[0].alive);
+    }
+
+    #[test]
+    fn quicksand_pit_escalates_pools_and_pulls_players_inward() {
+        let mut g = QuicksandPit::new();
+        let mut out = Outbox::default();
+        let ps = vec![PlayerSnapshot {
+            id: "p1".into(),
+            name: "A".into(),
+            color_rgb: (1.0, 0.0, 0.0),
+            color_hex: "#f00",
+            connected: true,
+        }];
+        g.on_enter(&ps, &mut out);
+        let r0 = g.pool_radius();
+        assert_eq!(g.pools.len(), 3);
+        // Place player near edge of pool 0 and verify inward suction.
+        g.players[0].x = g.pools[0].x + 0.06;
+        g.players[0].y = g.pools[0].y;
+        let start_dist = (g.players[0].x - g.pools[0].x).abs();
+        g.update(0.2, &mut out);
+        let after_dist = (g.players[0].x - g.pools[0].x).abs();
+        assert!(after_dist < start_dist, "quicksand should pull player inward");
+
+        // Advance time past 12s and verify pools grow & new pools spawn.
+        for _ in 0..130 {
+            g.boulders.clear();
+            g.update(0.1, &mut out);
+        }
+        assert!(g.pool_radius() > r0 + 0.04);
+        assert_eq!(g.pools.len(), 5);
     }
 }

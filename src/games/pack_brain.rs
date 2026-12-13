@@ -165,6 +165,17 @@ impl Microgame for TrueOrFalse {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Fact check complete! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.reveal > 0.0 || self.idx >= self.deck.len() {
+            return crate::games::BotHint::None;
+        }
+        let (_, is_true) = TF_FACTS[self.deck[self.idx]];
+        crate::games::BotHint::Choice {
+            correct: if is_true { 2 } else { 3 },
+            num_options: 4,
+            round_token: self.idx,
+        }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total.iter().map(|(k, &v)| (k.clone(), v)).collect()
     }
@@ -357,6 +368,16 @@ impl Microgame for WordScramble {
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.pause > 0.0 || self.idx >= self.deck.len() {
+            return crate::games::BotHint::None;
+        }
+        crate::games::BotHint::Choice {
+            correct: SCRAMBLES[self.deck[self.idx]].2,
+            num_options: 4,
+            round_token: self.idx,
+        }
+    }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total.iter().map(|(k, &v)| (k.clone(), v)).collect()
     }
@@ -542,6 +563,16 @@ impl Microgame for CapitalQuiz {
     }
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Passport stamped! Check the TV."));
+    }
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.pause > 0.0 || self.idx >= self.deck.len() {
+            return crate::games::BotHint::None;
+        }
+        crate::games::BotHint::Choice {
+            correct: CAPITALS[self.deck[self.idx]].2,
+            num_options: 4,
+            round_token: self.idx,
+        }
     }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total.iter().map(|(k, &v)| (k.clone(), v)).collect()

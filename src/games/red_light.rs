@@ -194,6 +194,13 @@ impl Microgame for RedLight {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::Hold {
+            should_hold: matches!(self.light, LightPhase::Green),
+            target_secs: None,
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         let best_survivor_hold = self
             .held_secs

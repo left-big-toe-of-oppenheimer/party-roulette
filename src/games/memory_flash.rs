@@ -211,6 +211,13 @@ impl Microgame for MemoryFlash {
         outbox.broadcast(ServerMsg::wait("Round over! Check the scoreboard."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::Sequence {
+            active: matches!(self.phase, Phase::Input { .. }),
+            steps: self.sequence.clone(),
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.progress
             .iter()

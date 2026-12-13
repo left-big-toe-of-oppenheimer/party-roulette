@@ -1,5 +1,6 @@
 //! Party Roulette — Commercial entry point, CLI, settings, pause, and Bevy systems.
 
+mod bots;
 mod config;
 mod fx;
 mod games;
@@ -11,12 +12,12 @@ mod ui;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
-use config::{AppSettings, CliAction, HallOfFame};
+use config::{AppSettings, CliAction, HallOfFame, MatchMode};
 use games::MicrogameKind;
 use net::{JoinUrl, NetChannels, NetEvent, ServerMsg};
 use state::{
-    ActiveGame, GameState, INTRO_SECS, Outbox, PauseState, Players, PromptBank, RESULTS_SECS,
-    RoundManager,
+    ActiveGame, GameState, INTRO_SECS, LobbyMenuState, Outbox, PauseState, Players, PromptBank,
+    RESULTS_SECS, RoundManager,
 };
 
 fn main() {
@@ -81,6 +82,8 @@ fn main() {
         .init_resource::<Outbox>()
         .init_resource::<ActiveGame>()
         .init_resource::<PauseState>()
+        .init_resource::<LobbyMenuState>()
+        .init_resource::<bots::BotController>()
         .init_resource::<ui::LobbyUiState>()
         .init_resource::<ui::DrawingImageCache>()
         .init_resource::<fx::ScreenShake>()
@@ -111,7 +114,8 @@ fn main() {
         )
         .add_systems(
             Update,
-            (lobby_input, ui::update_lobby_ui).run_if(in_state(GameState::Lobby)),
+            (lobby_input, ui::update_lobby_ui, ui::sync_lobby_menu_overlay)
+                .run_if(in_state(GameState::Lobby)),
         )
         // Intro
         .add_systems(
@@ -277,20 +281,112 @@ fn flush_outbox(channels: Res<NetChannels>, mut outbox: ResMut<Outbox>) {
 // State lifecycle systems
 // ---------------------------------------------------------------------------
 
-fn on_enter_lobby(mut pause: ResMut<PauseState>, mut outbox: ResMut<Outbox>) {
+fn on_enter_lobby(
+    settings: Res<AppSettings>,
+    mut players: ResMut<Players>,
+    mut pause: ResMut<PauseState>,
+    mut menu: ResMut<LobbyMenuState>,
+    mut outbox: ResMut<Outbox>,
+) {
     pause.paused = false;
+    menu.open = false;
+    players.sync_bots(settings.bot_count, settings.bot_skill);
     outbox.broadcast(ServerMsg::wait("You're in! Waiting for host to start..."));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lobby_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut players: ResMut<Players>,
     mut rounds: ResMut<RoundManager>,
     mut settings: ResMut<AppSettings>,
+    mut menu: ResMut<LobbyMenuState>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    let max_rounds = MicrogameKind::all().len();
     let mut changed = false;
+
+    // Toggle the interactive Minigame & Custom Playlist picker overlay with G.
+    if keys.just_pressed(KeyCode::KeyG) {
+        menu.open = !menu.open;
+        menu.version = menu.version.wrapping_add(1);
+        return;
+    }
+
+    if menu.open {
+        let catalog = settings.game_pack.kinds();
+        let len = catalog.len().max(1);
+        menu.cursor = menu.cursor.min(len - 1);
+
+        if keys.just_pressed(KeyCode::Escape) {
+            menu.open = false;
+            menu.version = menu.version.wrapping_add(1);
+            return;
+        }
+        if keys.just_pressed(KeyCode::ArrowUp) {
+            menu.cursor = if menu.cursor == 0 {
+                len - 1
+            } else {
+                menu.cursor - 1
+            };
+            menu.version = menu.version.wrapping_add(1);
+        }
+        if keys.just_pressed(KeyCode::ArrowDown) {
+            menu.cursor = (menu.cursor + 1) % len;
+            menu.version = menu.version.wrapping_add(1);
+        }
+        if keys.just_pressed(KeyCode::KeyP) {
+            settings.game_pack = settings.game_pack.next();
+            menu.cursor = 0;
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if keys.just_pressed(KeyCode::KeyO) {
+            settings.match_mode = settings.match_mode.next();
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if keys.just_pressed(KeyCode::KeyA)
+            && let Some(&kind) = catalog.get(menu.cursor)
+        {
+            settings.custom_playlist.push(kind);
+            settings.match_mode = MatchMode::CustomPlaylist;
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::KeyD))
+            && settings.custom_playlist.pop().is_some()
+        {
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if keys.just_pressed(KeyCode::KeyC) && !settings.custom_playlist.is_empty() {
+            settings.custom_playlist.clear();
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if keys.just_pressed(KeyCode::Enter)
+            && let Some(&kind) = catalog.get(menu.cursor)
+        {
+            match settings.match_mode {
+                MatchMode::CustomPlaylist => {
+                    settings.custom_playlist.push(kind);
+                }
+                MatchMode::SingleGame | MatchMode::Traditional => {
+                    settings.selected_game = kind;
+                    settings.match_mode = MatchMode::SingleGame;
+                    menu.open = false;
+                }
+            }
+            menu.version = menu.version.wrapping_add(1);
+            changed = true;
+        }
+        if changed {
+            settings.save();
+        }
+        return;
+    }
+
+    let max_rounds = MicrogameKind::all().len();
 
     if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::Minus) {
         rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
@@ -311,6 +407,20 @@ fn lobby_input(
         rounds.chaos_enabled = settings.chaos_enabled;
         changed = true;
     }
+    if keys.just_pressed(KeyCode::KeyB) {
+        settings.bot_count = (settings.bot_count + 1) % 7;
+        players.sync_bots(settings.bot_count, settings.bot_skill);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyK) {
+        settings.bot_skill = settings.bot_skill.next();
+        players.sync_bots(settings.bot_count, settings.bot_skill);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::KeyO) {
+        settings.match_mode = settings.match_mode.next();
+        changed = true;
+    }
     if keys.just_pressed(KeyCode::KeyC) {
         players.remove_offline();
     }
@@ -326,7 +436,34 @@ fn lobby_input(
     }
     let count = rounds.total_rounds.max(1);
     players.reset_scores();
-    rounds.start_new_match(count, settings.game_pack.kinds(), settings.chaos_enabled);
+    match settings.match_mode {
+        MatchMode::Traditional => {
+            rounds.start_new_match_weighted(
+                count,
+                settings.game_pack.kinds(),
+                &settings.play_history,
+                settings.chaos_enabled,
+            );
+        }
+        MatchMode::SingleGame => {
+            rounds.start_custom_queue(vec![settings.selected_game], settings.chaos_enabled);
+        }
+        MatchMode::CustomPlaylist => {
+            if settings.custom_playlist.is_empty() {
+                rounds.start_new_match_weighted(
+                    count,
+                    settings.game_pack.kinds(),
+                    &settings.play_history,
+                    settings.chaos_enabled,
+                );
+            } else {
+                rounds.start_custom_queue(
+                    settings.custom_playlist.clone(),
+                    settings.chaos_enabled,
+                );
+            }
+        }
+    }
     if rounds.advance_round().is_some() {
         next_state.set(GameState::Intro);
     }
@@ -357,11 +494,14 @@ fn tick_intro(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn on_enter_playing(
     players: Res<Players>,
     mut prompts: ResMut<PromptBank>,
     mut rounds: ResMut<RoundManager>,
+    mut settings: ResMut<AppSettings>,
     mut active: ResMut<ActiveGame>,
+    mut bot_ctrl: ResMut<bots::BotController>,
     mut outbox: ResMut<Outbox>,
     mut sfx: ResMut<sfx::SfxQueue>,
 ) {
@@ -369,6 +509,8 @@ fn on_enter_playing(
         return;
     };
     sfx.play(sfx::SfxKind::Start);
+    settings.record_game_played(kind);
+    settings.save();
     let prompt = match kind {
         MicrogameKind::MostLikely => prompts.next_prompt(),
         _ => None,
@@ -382,14 +524,19 @@ fn on_enter_playing(
     rounds.phase_timer = (game.duration_secs() * rounds.current_modifier.duration_scale()).max(6.0);
     let snapshots = players.snapshots();
     game.on_enter(&snapshots, &mut outbox);
+    bot_ctrl.reset_for_round(&players.list);
     active.game = Some(game);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn tick_playing(
     time: Res<Time>,
     pause: Res<PauseState>,
+    players: Res<Players>,
+    settings: Res<AppSettings>,
     mut rounds: ResMut<RoundManager>,
     mut active: ResMut<ActiveGame>,
+    mut bot_ctrl: ResMut<bots::BotController>,
     mut outbox: ResMut<Outbox>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
@@ -399,10 +546,27 @@ fn tick_playing(
     let dt = time.delta_secs();
     let sim_dt = dt * rounds.current_modifier.time_scale();
     rounds.phase_timer -= dt;
+    let snapshots = players.snapshots();
+    let kind = rounds.current_kind;
+    let modifier = rounds.current_modifier;
     let finished_early = active
         .game
         .as_mut()
-        .map(|g| g.update(sim_dt, &mut outbox))
+        .map(|g| {
+            if let Some(k) = kind {
+                bot_ctrl.tick(
+                    sim_dt,
+                    k,
+                    settings.bot_skill,
+                    modifier,
+                    &players.list,
+                    &snapshots,
+                    g.as_mut(),
+                    &mut outbox,
+                );
+            }
+            g.update(sim_dt, &mut outbox)
+        })
         .unwrap_or(true);
 
     if finished_early || rounds.phase_timer <= 0.0 {

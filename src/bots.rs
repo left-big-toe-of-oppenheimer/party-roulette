@@ -1,0 +1,868 @@
+//! Autonomous AI Bot controller capable of playing all 57 microgames
+//! across 4 configurable skill tiers (`Easy`, `Medium`, `Hard`, `Pro`).
+//!
+//! Bots participate as regular players (`is_bot: true`) and feed standard JSON
+//! payloads into `Microgame::on_input`, respecting Chaos modifiers (such as
+//! `MirrorControls`) and zero-panic safety guarantees.
+
+use std::collections::HashMap;
+
+use bevy::prelude::Resource;
+use rand::RngExt;
+use serde_json::{Value, json};
+
+use crate::config::BotSkill;
+use crate::games::{BotHint, GameCategory, Microgame, MicrogameKind, TvArena};
+use crate::net::{PlayerId, ServerMsg};
+use crate::state::{ChaosModifier, Outbox, Player, PlayerSnapshot};
+
+const FAKE_LIES: &[&str] = &[
+    "A Victorian law about cheese",
+    "Secret penguin migration tax",
+    "Ancient Roman karaoke trophy",
+    "World record potato sculpture",
+    "Accidental microwave invention",
+    "Banned 1920s roller-skating move",
+    "Royal corgi etiquette manual",
+    "Underwater chess championship",
+];
+
+const ACRONYM_WORDS: &[&str] = &[
+    "Awesome", "Bizarre", "Cosmic", "Dancing", "Electric", "Fluffy", "Giant", "Hyper",
+    "Invisible", "Jazzy", "Kung-Fu", "Laser", "Mega", "Ninja", "Orbital", "Pirate",
+    "Quantum", "Rocket", "Spicy", "Turbo", "Ultra", "Velvet", "Wobbly", "Xtreme",
+    "Yodeling", "Zesty",
+];
+
+#[derive(Debug, Clone, Default)]
+struct BotBrain {
+    decision_cd: f32,
+    dx: f32,
+    dy: f32,
+    dash_cd: f32,
+    // Choice / quiz state
+    last_token: Option<usize>,
+    pending_choice: Option<(f32, usize)>,
+    // Sequence recall state
+    seq_step: usize,
+    seq_cd: f32,
+    seq_failed: bool,
+    // Hold / timing state
+    holding: bool,
+    hold_cd: f32,
+    hold_elapsed: f32,
+    blind_target: Option<f32>,
+    blind_done: bool,
+    // QuickDraw state
+    qd_done: bool,
+    qd_delay: Option<f32>,
+    // Mash / shake accumulator
+    mash_accum: f32,
+    // Social / creative state
+    submitted_text: bool,
+    submitted_draw: bool,
+    last_vote_sig: String,
+    vote_delay: f32,
+}
+
+#[derive(Resource, Default)]
+pub struct BotController {
+    brains: HashMap<PlayerId, BotBrain>,
+}
+
+impl BotController {
+    pub fn reset_for_round(&mut self, players: &[Player]) {
+        self.brains.clear();
+        let mut rng = rand::rng();
+        for p in players.iter().filter(|p| p.is_bot) {
+            self.brains.insert(
+                p.id.clone(),
+                BotBrain {
+                    decision_cd: rng.random_range(0.02..=0.14),
+                    dash_cd: rng.random_range(0.2..=0.7),
+                    vote_delay: rng.random_range(0.6..=1.8),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
+    /// Drives all AI bots for one simulation frame during `GameState::Playing`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(
+        &mut self,
+        dt: f32,
+        kind: MicrogameKind,
+        skill: BotSkill,
+        modifier: ChaosModifier,
+        players: &[Player],
+        snapshots: &[PlayerSnapshot],
+        game: &mut dyn Microgame,
+        outbox: &mut Outbox,
+    ) {
+        let bots: Vec<(PlayerId, String, (f32, f32, f32))> = players
+            .iter()
+            .filter(|p| p.is_bot)
+            .map(|p| {
+                let rgb = snapshots
+                    .iter()
+                    .find(|s| s.id == p.id)
+                    .map(|s| s.color_rgb)
+                    .unwrap_or((0.3, 0.7, 0.9));
+                (p.id.clone(), p.name.clone(), rgb)
+            })
+            .collect();
+        if bots.is_empty() {
+            return;
+        }
+
+        let hint = game.bot_hint();
+        let view = game.tv_view(snapshots);
+        let default_mode = game.phone_mode().to_string();
+
+        for (bot_id, bot_name, bot_rgb) in bots {
+            let brain = self.brains.entry(bot_id.clone()).or_default();
+
+            // Determine the phone mode currently active for this specific bot.
+            let active_msg: Option<ServerMsg> = outbox
+                .per_player
+                .get(&bot_id)
+                .cloned()
+                .or_else(|| outbox.broadcast_state.clone());
+            let mode = active_msg
+                .as_ref()
+                .map(|m| m.mode.as_str())
+                .unwrap_or(default_mode.as_str());
+
+            let maybe_input: Option<Value> = match mode {
+                "pad" => {
+                    if let Some(arena) = &view.arena {
+                        step_arena_bot(brain, dt, kind, skill, &bot_name, arena)
+                    } else {
+                        None
+                    }
+                }
+                "buttons" => step_buttons_bot(brain, dt, kind, skill, &hint),
+                "hold" => step_hold_bot(brain, dt, kind, skill, &hint),
+                "shake" => step_shake_bot(brain, dt, skill),
+                "vote" => step_vote_bot(brain, dt, skill, &bot_id, active_msg.as_ref()),
+                "text" => step_text_bot(brain, dt, kind, &view.headline, &view.subtext),
+                "draw" => step_draw_bot(brain, dt, bot_rgb),
+                _ => None,
+            };
+
+            if let Some(raw_json) = maybe_input {
+                // Bots also experience MirrorControls (Pro bots partially compensate!).
+                let final_json = if modifier == ChaosModifier::MirrorControls {
+                    let mut v = modifier.transform_input(&raw_json);
+                    if skill == BotSkill::Pro
+                        && let Some(obj) = v.as_object_mut()
+                    {
+                        if let Some(dx) = obj.get("dx").and_then(|x| x.as_f64()) {
+                            obj.insert("dx".into(), Value::from(-dx));
+                        }
+                        if let Some(dy) = obj.get("dy").and_then(|y| y.as_f64()) {
+                            obj.insert("dy".into(), Value::from(-dy));
+                        }
+                    }
+                    v
+                } else {
+                    raw_json
+                };
+                game.on_input(&bot_id, &final_json, outbox);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2D Arena Potential-Field AI (Covers all 34 Action / Survival / Sports games)
+// ---------------------------------------------------------------------------
+
+fn step_arena_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    kind: MicrogameKind,
+    skill: BotSkill,
+    bot_name: &str,
+    arena: &TvArena,
+) -> Option<Value> {
+    brain.decision_cd -= dt;
+    brain.dash_cd = (brain.dash_cd - dt).max(0.0);
+    if brain.decision_cd > 0.0 {
+        return None;
+    }
+    brain.decision_cd = skill.decision_interval();
+
+    // Locate self in arena entities by name prefix.
+    let me = arena.entities.iter().find(|e| {
+        e.label
+            .as_deref()
+            .is_some_and(|l| l == bot_name || l.starts_with(bot_name))
+    })?;
+
+    let mut fx = 0.0_f32;
+    let mut fy = 0.0_f32;
+    let mut want_dash = false;
+
+    // 1. Stay away from walls (and inside shrinking ring if present).
+    if let Some(ring_r) = arena.ring_radius {
+        let dx = 0.5 - me.x;
+        let dy = 0.5 - me.y;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist > ring_r * 0.72 && dist > 0.001 {
+            let push = ((dist - ring_r * 0.72) / (ring_r * 0.28).max(0.05)).clamp(0.2, 2.5);
+            fx += (dx / dist) * push * 2.2;
+            fy += (dy / dist) * push * 2.2;
+            if dist > ring_r * 0.88 {
+                want_dash = true;
+            }
+        }
+    } else {
+        if me.x < 0.12 {
+            fx += (0.12 - me.x) * 10.0;
+        } else if me.x > 0.88 {
+            fx -= (me.x - 0.88) * 10.0;
+        }
+        if me.y < 0.12 {
+            fy += (0.12 - me.y) * 10.0;
+        } else if me.y > 0.88 {
+            fy -= (me.y - 0.88) * 10.0;
+        }
+    }
+
+    let is_combat = matches!(
+        kind.category(),
+        GameCategory::ActionArena
+    );
+    let is_survival = matches!(kind.category(), GameCategory::SurvivalDodge);
+
+    // 2. Analyze arena rectangles (goals, safe zones, lava, laser walls, hot zones).
+    for r in &arena.rects {
+        let dx = r.x - me.x;
+        let dy = r.y - me.y;
+        let dist = (dx * dx + dy * dy).sqrt().max(0.01);
+        let is_danger_rect = (r.rgb.0 > 0.72 && r.rgb.1 < 0.35 && r.rgb.2 < 0.35)
+            || r.label.as_deref().is_some_and(|l| l.contains("LAVA") || l.contains("ZAP"));
+        let is_good_rect = r.label.as_deref().is_some_and(|l| {
+            l.contains("SAFE")
+                || l.contains("GOAL")
+                || l.contains("VAULT")
+                || l.contains("DROP")
+                || l.contains('+')
+        }) || (r.rgb.1 > 0.50 && r.rgb.0 < 0.45);
+
+        if is_danger_rect && dist < 0.28 {
+            let w = (0.28 - dist) * 6.0;
+            fx -= (dx / dist) * w;
+            fy -= (dy / dist) * w;
+            if dist < 0.12 {
+                want_dash = true;
+            }
+        } else if is_good_rect {
+            let w = if is_survival { 2.4 } else { 1.6 };
+            fx += (dx / dist) * w;
+            fy += (dy / dist) * w;
+        }
+    }
+
+    // 3. Analyze arena entities (other players, hazards, projectiles, collectibles).
+    let mut nearest_rival_dist = f32::MAX;
+    for e in &arena.entities {
+        if (e.x - me.x).abs() < 1e-4 && (e.y - me.y).abs() < 1e-4 {
+            continue;
+        }
+        let dx = e.x - me.x;
+        let dy = e.y - me.y;
+        let dist = (dx * dx + dy * dy).sqrt().max(0.01);
+        let is_player = e.label.is_some();
+
+        if is_player {
+            let is_boss_or_bomb = e
+                .label
+                .as_deref()
+                .is_some_and(|l| l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE"));
+            let i_am_boss = me
+                .label
+                .as_deref()
+                .is_some_and(|l| l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE"));
+
+            if is_boss_or_bomb && !i_am_boss {
+                // Flee from bomb/zombie/boss!
+                if dist < 0.45 {
+                    let w = (0.45 - dist) * 5.5;
+                    fx -= (dx / dist) * w;
+                    fy -= (dy / dist) * w;
+                    if dist < 0.18 {
+                        want_dash = true;
+                    }
+                }
+            } else if i_am_boss || is_combat {
+                // Chase nearest rival!
+                if dist < nearest_rival_dist {
+                    nearest_rival_dist = dist;
+                    fx += (dx / dist) * 2.1;
+                    fy += (dy / dist) * 2.1;
+                }
+                if dist < 0.17 {
+                    want_dash = true;
+                }
+            } else if dist < 0.10 {
+                // Slight personal-space separation in survival/collector games.
+                fx -= (dx / dist) * 0.5;
+                fy -= (dy / dist) * 0.5;
+            }
+        } else {
+            // Non-player entity: classify as hazard vs collectible/zone.
+            let is_gold_or_cyan = (e.rgb.0 > 0.80 && e.rgb.1 > 0.65 && e.rgb.2 < 0.35)
+                || (e.rgb.2 > 0.72 && e.rgb.1 > 0.55);
+            let is_hazard = (e.rgb.0 > 0.65 && e.rgb.1 < 0.42 && e.rgb.2 < 0.38)
+                || (e.rgb.0 > 0.40 && e.rgb.1 > 0.25 && e.rgb.2 < 0.28 && e.radius >= 0.04) // boulders / quicksand
+                || e.rgb.0 < 0.25 && e.rgb.1 < 0.25 && e.rgb.2 < 0.25; // black hole
+
+            if is_hazard && dist < (e.radius + 0.22) {
+                let w = ((e.radius + 0.22 - dist) / 0.22).clamp(0.2, 3.5) * 3.2;
+                fx -= (dx / dist) * w;
+                fy -= (dy / dist) * w;
+                if dist < e.radius + 0.09 {
+                    want_dash = true;
+                }
+            } else if is_gold_or_cyan && !is_hazard {
+                let w = (1.8 / (dist + 0.15)).clamp(0.6, 3.5);
+                fx += (dx / dist) * w;
+                fy += (dy / dist) * w;
+            }
+        }
+    }
+
+    // Gentle pull toward center if no strong signal so bots stay active.
+    if fx.abs() + fy.abs() < 0.15 {
+        fx += (0.5 - me.x) * 1.2;
+        fy += (0.5 - me.y) * 1.2;
+    }
+
+    let mut rng = rand::rng();
+    let angle = fy.atan2(fx) + rng.random_range(-skill.aim_noise_rad()..=skill.aim_noise_rad());
+    brain.dx = angle.cos();
+    brain.dy = angle.sin();
+
+    let fire_dash = want_dash && brain.dash_cd <= 0.0 && rng.random_bool(skill.accuracy());
+    if fire_dash {
+        brain.dash_cd = match skill {
+            BotSkill::Easy => 1.4,
+            BotSkill::Medium => 0.9,
+            BotSkill::Hard => 0.55,
+            BotSkill::Pro => 0.32,
+        };
+    }
+
+    Some(json!({
+        "dx": brain.dx,
+        "dy": brain.dy,
+        "dash": fire_dash
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Buttons / Quiz / Reflex / Sequence / Auction AI
+// ---------------------------------------------------------------------------
+
+fn step_buttons_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    kind: MicrogameKind,
+    skill: BotSkill,
+    hint: &BotHint,
+) -> Option<Value> {
+    let mut rng = rand::rng();
+
+    // 1. Button Mash: frantic tapping scaled by skill.
+    if kind == MicrogameKind::ButtonMash {
+        brain.mash_accum += dt * skill.mash_hz();
+        if brain.mash_accum >= 1.0 {
+            brain.mash_accum -= 1.0;
+            return Some(json!({ "choice": 0 }));
+        }
+        return None;
+    }
+
+    // 2. Quick Draw: wait for FIRE! then react after skill delay.
+    if let BotHint::QuickDraw { ready } = hint {
+        if brain.qd_done {
+            return None;
+        }
+        if !*ready {
+            // Easy/Medium bots occasionally false-start!
+            let foul_rate = match skill {
+                BotSkill::Easy => 0.14,
+                BotSkill::Medium => 0.05,
+                BotSkill::Hard => 0.01,
+                BotSkill::Pro => 0.0,
+            };
+            if rng.random_bool((foul_rate * dt as f64).clamp(0.0, 0.5)) {
+                brain.qd_done = true;
+                return Some(json!({ "choice": 0 }));
+            }
+            return None;
+        }
+        let delay = brain.qd_delay.get_or_insert_with(|| {
+            let (lo, hi) = skill.reaction_range();
+            rng.random_range(lo..=hi)
+        });
+        *delay -= dt;
+        if *delay <= 0.0 {
+            brain.qd_done = true;
+            return Some(json!({ "choice": 0 }));
+        }
+        return None;
+    }
+
+    // 3. Sequence Recall (MemoryFlash / SimonReverse).
+    if let BotHint::Sequence { active, steps } = hint {
+        if !*active || brain.seq_failed || brain.seq_step >= steps.len() {
+            return None;
+        }
+        brain.seq_cd -= dt;
+        if brain.seq_cd > 0.0 {
+            return None;
+        }
+        let (lo, hi) = skill.reaction_range();
+        brain.seq_cd = rng.random_range(lo..=hi);
+        let correct = steps[brain.seq_step];
+        let pick = if rng.random_bool(skill.accuracy().powf(0.45)) {
+            brain.seq_step += 1;
+            correct
+        } else {
+            brain.seq_failed = true;
+            (correct + rng.random_range(1..4)) % 4
+        };
+        return Some(json!({ "choice": pick }));
+    }
+
+    // 4. Standard Choice Hint (ColorLiar, QuickMath, OddOneOut, WordScramble, CapitalQuiz, TrueOrFalse, HigherLower).
+    if let BotHint::Choice {
+        correct,
+        num_options,
+        round_token,
+    } = *hint
+    {
+        if brain.last_token != Some(round_token) {
+            brain.last_token = Some(round_token);
+            let (lo, hi) = skill.reaction_range();
+            let delay = rng.random_range(lo..=hi);
+            let n = num_options.max(2);
+            let chosen = if rng.random_bool(skill.accuracy()) {
+                // On TrueOrFalse, Easy/Medium bots sometimes take the safe +25 instead of 2x!
+                if kind == MicrogameKind::TrueOrFalse
+                    && matches!(skill, BotSkill::Easy | BotSkill::Medium)
+                    && correct >= 2
+                    && rng.random_bool(0.45)
+                {
+                    correct - 2
+                } else {
+                    correct
+                }
+            } else {
+                (correct + rng.random_range(1..n)) % n
+            };
+            brain.pending_choice = Some((delay, chosen));
+        }
+
+        if let Some((delay, chosen)) = &mut brain.pending_choice {
+            *delay -= dt;
+            if *delay <= 0.0 {
+                let c = *chosen;
+                brain.pending_choice = None;
+                return Some(json!({ "choice": c }));
+            }
+        }
+        return None;
+    }
+
+    // 5. Strategic game-theory button games (UniqueBid, MinorityRules): pick once per ~1.5s interval.
+    brain.decision_cd -= dt;
+    if brain.decision_cd <= 0.0 {
+        brain.decision_cd = rng.random_range(0.9..=1.8);
+        let pick = match kind {
+            MicrogameKind::UniqueBid => {
+                // Higher skill favors 0 or 1 strategically without always colliding on 0.
+                let r: f64 = rng.random_range(0.0..1.0);
+                if r < 0.35 {
+                    0
+                } else if r < 0.72 {
+                    1
+                } else if r < 0.92 {
+                    2
+                } else {
+                    3
+                }
+            }
+            _ => rng.random_range(0..4),
+        };
+        return Some(json!({ "choice": pick }));
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Hold / Timing AI (RedLight, BlindTimer, RhythmTap, DontBlink)
+// ---------------------------------------------------------------------------
+
+fn step_hold_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    kind: MicrogameKind,
+    skill: BotSkill,
+    hint: &BotHint,
+) -> Option<Value> {
+    let mut rng = rand::rng();
+
+    // Blind Timer: hold from start and release at `target ± jitter`.
+    if kind == MicrogameKind::BlindTimer {
+        if let BotHint::Hold {
+            should_hold: true,
+            target_secs: Some(target),
+        } = *hint
+        {
+            if brain.blind_done {
+                return None;
+            }
+            if !brain.holding {
+                brain.holding = true;
+                let j = skill.timing_jitter();
+                brain.blind_target = Some((target + rng.random_range(-j..=j)).max(0.5));
+                brain.hold_elapsed = 0.0;
+                return Some(json!({ "down": true }));
+            }
+            brain.hold_elapsed += dt;
+            if let Some(t) = brain.blind_target
+                && brain.hold_elapsed >= t
+            {
+                brain.holding = false;
+                brain.blind_done = true;
+                return Some(json!({ "down": false }));
+            }
+        }
+        return None;
+    }
+
+    if let BotHint::Hold { should_hold, .. } = *hint {
+        // RhythmTap / DontBlink: pulse taps when `should_hold` becomes true.
+        if matches!(kind, MicrogameKind::RhythmTap | MicrogameKind::DontBlink) {
+            if should_hold && !brain.holding {
+                brain.holding = true;
+                if rng.random_bool(skill.accuracy()) {
+                    return Some(json!({ "down": true }));
+                }
+            } else if !should_hold && brain.holding {
+                brain.holding = false;
+                return Some(json!({ "down": false }));
+            }
+            return None;
+        }
+
+        // Red Light, Green Light: react with skill-based delay to transitions!
+        if should_hold != brain.holding {
+            if brain.hold_cd <= 0.0 {
+                let (lo, hi) = skill.reaction_range();
+                // Easy bots can occasionally exceed the 0.45s red-light grace window!
+                let scale = if should_hold { 0.8 } else { 0.62 };
+                brain.hold_cd = rng.random_range(lo..=hi) * scale;
+            } else {
+                brain.hold_cd -= dt;
+                if brain.hold_cd <= 0.0 {
+                    brain.holding = should_hold;
+                    return Some(json!({ "down": should_hold }));
+                }
+            }
+        } else {
+            brain.hold_cd = 0.0;
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Shake / Vote / Text / Draw AI
+// ---------------------------------------------------------------------------
+
+fn step_shake_bot(brain: &mut BotBrain, dt: f32, skill: BotSkill) -> Option<Value> {
+    brain.mash_accum += dt * skill.mash_hz();
+    if brain.mash_accum >= 1.0 {
+        brain.mash_accum -= 1.0;
+        let energy = match skill {
+            BotSkill::Easy => 0.45,
+            BotSkill::Medium => 0.72,
+            BotSkill::Hard => 0.96,
+            BotSkill::Pro => 1.18,
+        };
+        return Some(json!({ "energy": energy }));
+    }
+    None
+}
+
+fn step_vote_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    skill: BotSkill,
+    bot_id: &str,
+    msg: Option<&ServerMsg>,
+) -> Option<Value> {
+    let msg = msg?;
+    if msg.options.is_empty() {
+        return None;
+    }
+    let sig = format!("{}:{}", msg.text, msg.options.len());
+    if brain.last_vote_sig != sig {
+        brain.last_vote_sig = sig;
+        let mut rng = rand::rng();
+        brain.vote_delay = rng.random_range(0.55..=1.65);
+    }
+    if brain.vote_delay < 0.0 {
+        return None;
+    }
+    brain.vote_delay -= dt;
+    if brain.vote_delay > 0.0 {
+        return None;
+    }
+    brain.vote_delay = -1.0;
+
+    let valid: Vec<&str> = msg
+        .options
+        .iter()
+        .map(|c| c.id.as_str())
+        .filter(|&id| id != bot_id)
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+    let mut rng = rand::rng();
+    // In FakeNews, TRUTH has id "__truth__" — higher skill bots spot it more often!
+    if valid.contains(&"__truth__") && rng.random_bool(skill.accuracy() * 0.75) {
+        return Some(json!({ "choice": "__truth__" }));
+    }
+    let pick = valid[rng.random_range(0..valid.len())];
+    Some(json!({ "choice": pick }))
+}
+
+fn step_text_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    kind: MicrogameKind,
+    headline: &str,
+    subtext: &str,
+) -> Option<Value> {
+    if brain.submitted_text {
+        return None;
+    }
+    brain.vote_delay -= dt;
+    if brain.vote_delay > 0.0 {
+        return None;
+    }
+    brain.submitted_text = true;
+    let mut rng = rand::rng();
+    let text = if kind == MicrogameKind::AcronymBattle {
+        // Extract 3-letter acronym from headline/subtext if present, or make a fun 3-word phrase.
+        let letters: Vec<char> = format!("{headline} {subtext}")
+            .split_whitespace()
+            .find(|w| w.len() == 3 && w.chars().all(|c| c.is_ascii_uppercase()))
+            .map(|w| w.chars().collect())
+            .unwrap_or_else(|| vec!['B', 'O', 'T']);
+        letters
+            .iter()
+            .map(|&ch| {
+                ACRONYM_WORDS
+                    .iter()
+                    .find(|w| w.starts_with(ch))
+                    .copied()
+                    .unwrap_or(ACRONYM_WORDS[rng.random_range(0..ACRONYM_WORDS.len())])
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        FAKE_LIES[rng.random_range(0..FAKE_LIES.len())].to_string()
+    };
+    Some(json!({ "text": text }))
+}
+
+fn step_draw_bot(brain: &mut BotBrain, dt: f32, rgb: (f32, f32, f32)) -> Option<Value> {
+    if brain.submitted_draw {
+        return None;
+    }
+    brain.vote_delay -= dt;
+    if brain.vote_delay > 0.0 {
+        return None;
+    }
+    brain.submitted_draw = true;
+    let data_url = make_tiny_bot_png_data_url(rgb);
+    Some(json!({ "image": data_url }))
+}
+
+/// Builds a tiny valid 8x8 colored geometric doodle PNG (pure Rust, zero extra crates)
+/// encoded as a `data:image/png;base64,...` string so bots appear in the Draw & Vote gallery!
+fn make_tiny_bot_png_data_url(rgb: (f32, f32, f32)) -> String {
+    let w: u32 = 8;
+    let h: u32 = 8;
+    let r = (rgb.0 * 255.0).clamp(0.0, 255.0) as u8;
+    let g = (rgb.1 * 255.0).clamp(0.0, 255.0) as u8;
+    let b = (rgb.2 * 255.0).clamp(0.0, 255.0) as u8;
+
+    // Raw scanlines: filter byte (0) + 8 * RGB pixels per row.
+    let mut raw = Vec::with_capacity((h * (1 + w * 3)) as usize);
+    for y in 0..h {
+        raw.push(0);
+        for x in 0..w {
+            let is_face = (x == 2 || x == 5) && y == 2
+                || (y == 5 && (2..=5).contains(&x))
+                || (y == 4 && (x == 1 || x == 6));
+            if is_face {
+                raw.extend_from_slice(&[255, 255, 255]);
+            } else {
+                raw.extend_from_slice(&[r, g, b]);
+            }
+        }
+    }
+
+    // Wrap raw bytes in an uncompressed zlib stream (CMF=0x78, FLG=0x01, BFINAL=1 stored block).
+    let mut zlib = Vec::with_capacity(raw.len() + 11);
+    zlib.push(0x78);
+    zlib.push(0x01);
+    zlib.push(0x01); // final stored block
+    let len = raw.len() as u16;
+    zlib.extend_from_slice(&len.to_le_bytes());
+    zlib.extend_from_slice(&(!len).to_le_bytes());
+    zlib.extend_from_slice(&raw);
+    let adler = adler32(&raw);
+    zlib.extend_from_slice(&adler.to_be_bytes());
+
+    let mut png = Vec::new();
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]); // 8-bit RGB
+    push_png_chunk(&mut png, *b"IHDR", &ihdr);
+    push_png_chunk(&mut png, *b"IDAT", &zlib);
+    push_png_chunk(&mut png, *b"IEND", &[]);
+
+    format!("data:image/png;base64,{}", base64_encode(&png))
+}
+
+fn push_png_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(data);
+    let mut crc_buf = Vec::with_capacity(4 + data.len());
+    crc_buf.extend_from_slice(&kind);
+    crc_buf.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&crc_buf).to_be_bytes());
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for &byte in data {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &byte in data {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Players;
+
+    #[test]
+    fn bots_play_quiz_and_arena_games_and_score_points() {
+        let mut players = Players::default();
+        players.sync_bots(3, BotSkill::Pro);
+        let snaps = players.snapshots();
+
+        // Test Pro bots on ColorLiar
+        let mut game = MicrogameKind::ColorLiar.build(None);
+        let mut outbox = Outbox::default();
+        let mut ctrl = BotController::default();
+        game.on_enter(&snaps, &mut outbox);
+        ctrl.reset_for_round(&players.list);
+        for _ in 0..160 {
+            ctrl.tick(
+                0.05,
+                MicrogameKind::ColorLiar,
+                BotSkill::Pro,
+                ChaosModifier::None,
+                &players.list,
+                &snaps,
+                game.as_mut(),
+                &mut outbox,
+            );
+            if game.update(0.05, &mut outbox) {
+                break;
+            }
+        }
+        let total: i32 = game.scores().iter().map(|(_, s)| *s).sum();
+        assert!(total > 0, "Pro bots should score points in ColorLiar");
+
+        // Test bots on SwordDuel
+        let mut sword = MicrogameKind::SwordDuel.build(None);
+        let mut out2 = Outbox::default();
+        sword.on_enter(&snaps, &mut out2);
+        ctrl.reset_for_round(&players.list);
+        for _ in 0..200 {
+            ctrl.tick(
+                0.05,
+                MicrogameKind::SwordDuel,
+                BotSkill::Hard,
+                ChaosModifier::None,
+                &players.list,
+                &snaps,
+                sword.as_mut(),
+                &mut out2,
+            );
+            sword.update(0.05, &mut out2);
+        }
+        assert_eq!(sword.scores().len(), 3);
+    }
+
+    #[test]
+    fn tiny_bot_png_has_valid_png_signature() {
+        let url = make_tiny_bot_png_data_url((0.9, 0.2, 0.3));
+        assert!(url.starts_with("data:image/png;base64,iVBORw0KGgo"));
+    }
+}

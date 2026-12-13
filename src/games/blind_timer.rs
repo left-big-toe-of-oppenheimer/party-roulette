@@ -176,6 +176,13 @@ impl Microgame for BlindTimer {
         outbox.broadcast(ServerMsg::wait("Round over! Check the scoreboard."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        crate::games::BotHint::Hold {
+            should_hold: matches!(self.phase, Phase::Counting { .. }),
+            target_secs: Some(self.target_secs),
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         let best_err = self.best_error();
         self.timers

@@ -46,8 +46,11 @@ cargo build --release
 
 | Context | Key | Action |
 |---|---|---|
-| **Lobby** | `Space` | Start match (requires ≥ 1 connected player) |
+| **Lobby** | `Space` | Start match (requires ≥ 1 connected player or AI bot) |
 | **Lobby** | `Left` / `Right` (or `-` / `+`) | Adjust rounds per match (`1..=57`) |
+| **Lobby** | `B` / `K` | Add/cycle AI Bots (`0..=6`) and Bot Skill (`EASY` / `MEDIUM` / `HARD` / `PRO`) |
+| **Lobby** | `O` | Cycle Match Mode (`ROULETTE (UNPLAYED+)` / `SINGLE GAME` / `CUSTOM PLAYLIST`) |
+| **Lobby** | `G` | Open / close **Minigame & Custom Playlist Picker** (`Up/Down`, `Enter`, `A` add, `D/Bksp` undo, `C` clear) |
 | **Lobby** | `P` | Cycle Category / Game Pack (`ALL 57` / `ACTION ARENA` / `SURVIVAL & DODGE` / `SPORTS & TERRITORY` / `REFLEX & TIMING` / `BRAIN & TRIVIA` / `SOCIAL & CREATIVE`) |
 | **Lobby** | `X` | Toggle Chaos Modifiers (`ON` / `OFF`) |
 | **Lobby** | `C` | Remove disconnected `(offline)` players |

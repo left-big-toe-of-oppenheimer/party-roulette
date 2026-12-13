@@ -34,11 +34,40 @@ pub mod tron_arena;
 pub mod unique_bid;
 pub mod zombie_tag;
 
+use serde::{Deserialize, Serialize};
+
 use crate::net::PlayerId;
 use crate::state::{Outbox, PlayerSnapshot};
 
+/// Optional structured hint exposed by microgames so AI bots can play every game intelligently.
+#[derive(Debug, Clone, Default)]
+pub enum BotHint {
+    #[default]
+    None,
+    /// Exact winning button index `0..=3` for quiz / color / sequence games.
+    Choice {
+        correct: usize,
+        num_options: usize,
+        round_token: usize,
+    },
+    /// For hold-release / timing games (`RedLight`, `RhythmTap`, `DontBlink`, `BlindTimer`).
+    Hold {
+        should_hold: bool,
+        target_secs: Option<f32>,
+    },
+    /// For `QuickDraw`: becomes `true` once FIRE! is live.
+    QuickDraw {
+        ready: bool,
+    },
+    /// For sequence recall (`MemoryFlash`, `SimonReverse`): full sequence to tap during input phase.
+    Sequence {
+        active: bool,
+        steps: Vec<usize>,
+    },
+}
+
 /// High-level genre category for filtering packs in the Lobby and display on Intro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GameCategory {
     ActionArena,
     SurvivalDodge,
@@ -151,7 +180,7 @@ pub struct PlayerStatDelta {
 }
 
 /// All 57 microgames in the Party Roulette catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MicrogameKind {
     // --- Action Arena (11) ---
     BumperArena,
@@ -554,6 +583,9 @@ pub trait Microgame: Send + Sync {
     fn scores(&self) -> Vec<(PlayerId, i32)>;
     fn stats_deltas(&self) -> Vec<PlayerStatDelta> {
         Vec::new()
+    }
+    fn bot_hint(&self) -> BotHint {
+        BotHint::None
     }
     fn tv_view(&self, players: &[PlayerSnapshot]) -> TvView;
 }

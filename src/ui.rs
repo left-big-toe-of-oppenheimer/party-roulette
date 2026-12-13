@@ -9,12 +9,13 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use qrcode::{Color as QrColor, QrCode};
 
-use crate::config::{AppSettings, GamePack, HallOfFame};
+use crate::config::{AppSettings, BotSkill, GamePack, HallOfFame, MatchMode};
 use crate::fx::{ParticleQueue, ScreenShake, ShakeRoot};
 use crate::net::JoinUrl;
 use crate::sfx::{SfxKind, SfxQueue};
 use crate::state::{
-    ActiveGame, GameState, PauseState, Players, RoundManager, compute_awards, palette_color,
+    ActiveGame, GameState, LobbyMenuState, PauseState, Players, RoundManager, compute_awards,
+    palette_color,
 };
 
 const BG_DARK: Color = Color::srgb(0.07, 0.07, 0.12);
@@ -34,6 +35,12 @@ pub struct LobbyStartHint;
 
 #[derive(Component)]
 pub struct LobbyConfigText;
+
+#[derive(Component)]
+pub struct LobbyMenuOverlay;
+
+#[derive(Component)]
+pub struct LobbyMenuBody;
 
 #[derive(Component)]
 pub struct PauseOverlay;
@@ -78,6 +85,9 @@ pub struct LobbyUiState {
     pub rendered_muted: Option<bool>,
     pub rendered_pack: Option<GamePack>,
     pub rendered_chaos: Option<bool>,
+    pub rendered_bots: Option<(usize, BotSkill)>,
+    pub rendered_mode: Option<MatchMode>,
+    pub rendered_menu_ver: Option<u64>,
 }
 
 /// Caches decoded PNG drawings as Bevy Image handles for the active Draw & Vote round.
@@ -263,6 +273,40 @@ pub fn spawn_lobby_ui(
             TextColor(TEXT_MUTED),
             TextLayout::justify(Justify::Center),
         ));
+
+        // Interactive Minigame & Custom Playlist Picker Overlay (toggled via G in Lobby).
+        root.spawn((
+            LobbyMenuOverlay,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                display: Display::None,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                padding: UiRect::all(Val::Vh(3.5)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.04, 0.08, 0.94)),
+            ZIndex(25),
+        ))
+        .with_children(|overlay| {
+            overlay.spawn((
+                LobbyMenuBody,
+                Node {
+                    width: Val::Percent(92.0),
+                    max_width: Val::Px(1180.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Vh(1.1),
+                    padding: UiRect::all(Val::Vh(2.8)),
+                    border_radius: BorderRadius::all(Val::Px(18.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+            ));
+        });
     });
 }
 
@@ -348,8 +392,17 @@ pub fn update_lobby_ui(
     let mute_changed = lobby_ui.rendered_muted != Some(sfx.muted);
     let pack_changed = lobby_ui.rendered_pack != Some(settings.game_pack);
     let chaos_changed = lobby_ui.rendered_chaos != Some(settings.chaos_enabled);
+    let bots_changed = lobby_ui.rendered_bots != Some((settings.bot_count, settings.bot_skill));
+    let mode_changed = lobby_ui.rendered_mode != Some(settings.match_mode);
     let players_changed = lobby_ui.rendered_version != Some(players.version);
-    if !players_changed && !rounds_changed && !mute_changed && !pack_changed && !chaos_changed {
+    if !players_changed
+        && !rounds_changed
+        && !mute_changed
+        && !pack_changed
+        && !chaos_changed
+        && !bots_changed
+        && !mode_changed
+    {
         return;
     }
     lobby_ui.rendered_version = Some(players.version);
@@ -357,6 +410,8 @@ pub fn update_lobby_ui(
     lobby_ui.rendered_muted = Some(sfx.muted);
     lobby_ui.rendered_pack = Some(settings.game_pack);
     lobby_ui.rendered_chaos = Some(settings.chaos_enabled);
+    lobby_ui.rendered_bots = Some((settings.bot_count, settings.bot_skill));
+    lobby_ui.rendered_mode = Some(settings.match_mode);
 
     let connected = players.connected_count();
     for mut text in &mut header_q {
@@ -364,11 +419,17 @@ pub fn update_lobby_ui(
     }
 
     let chaos_label = if settings.chaos_enabled { "ON" } else { "OFF" };
+    let mode_detail = match settings.match_mode {
+        MatchMode::Traditional => format!("PACK: {} (P)  |  ROUNDS: {} (Left/Right)", settings.game_pack.label(), rounds.total_rounds),
+        MatchMode::SingleGame => format!("GAME: {} (G to pick)", settings.selected_game.name()),
+        MatchMode::CustomPlaylist => format!("PLAYLIST: {} games (G to edit)", settings.custom_playlist.len()),
+    };
     for mut text in &mut cfg_q {
         text.0 = format!(
-            "PACK: {} (P)  |  CHAOS: {chaos_label} (X)  |  ROUNDS: {} (Left/Right)",
-            settings.game_pack.label(),
-            rounds.total_rounds
+            "MODE: {} (O)  |  {mode_detail}\nBOTS: {} (B)  |  BOT SKILL: {} (K)  |  CHAOS: {chaos_label} (X)  |  G: GAME & PLAYLIST MENU",
+            settings.match_mode.label(),
+            settings.bot_count,
+            settings.bot_skill.label(),
         );
     }
 
@@ -376,12 +437,12 @@ pub fn update_lobby_ui(
     for (mut text, mut color) in &mut hint_q {
         if connected > 0 {
             text.0 = format!(
-                "Press SPACE to start!  |  C: clear offline  |  F11: fullscreen  |  {mute_tag}"
+                "Press SPACE to start!  |  G: game/playlist menu  |  B/K: bots  |  C: clear offline  |  F11  |  {mute_tag}"
             );
             color.0 = ACCENT_GOLD;
         } else {
             text.0 = format!(
-                "Waiting for players to join...  |  F11: fullscreen  |  {mute_tag}"
+                "Scan QR or press B to add AI bots!  |  G: game/playlist menu  |  F11  |  {mute_tag}"
             );
             color.0 = TEXT_MUTED;
         }
@@ -432,6 +493,142 @@ pub fn update_lobby_ui(
                 pill.spawn((Text::new(label), font_vh(3.2), TextColor(Color::WHITE)));
             });
         }
+    });
+}
+
+/// Keeps the interactive Minigame & Custom Playlist Picker Overlay in sync while in Lobby.
+pub fn sync_lobby_menu_overlay(
+    mut commands: Commands,
+    menu: Res<LobbyMenuState>,
+    settings: Res<AppSettings>,
+    mut lobby_ui: ResMut<LobbyUiState>,
+    mut overlay_q: Query<&mut Node, With<LobbyMenuOverlay>>,
+    body_q: Query<(Entity, Option<&Children>), With<LobbyMenuBody>>,
+) {
+    for mut node in &mut overlay_q {
+        node.display = if menu.open {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+    if !menu.open {
+        return;
+    }
+    if lobby_ui.rendered_menu_ver == Some(menu.version) {
+        return;
+    }
+    lobby_ui.rendered_menu_ver = Some(menu.version);
+
+    let Ok((body_entity, children)) = body_q.single() else {
+        return;
+    };
+    if let Some(children) = children {
+        for child in children.iter() {
+            commands.entity(child).despawn();
+        }
+    }
+
+    let catalog = settings.game_pack.kinds();
+    let total = catalog.len();
+    let cursor = menu.cursor.min(total.saturating_sub(1));
+    let window_size = 11usize;
+    let start = cursor.saturating_sub(window_size / 2);
+    let end = (start + window_size).min(total);
+    let start = end.saturating_sub(window_size);
+
+    let playlist_preview = if settings.custom_playlist.is_empty() {
+        "PLAYLIST: (empty — press A to add games!)".to_string()
+    } else {
+        let names: Vec<String> = settings
+            .custom_playlist
+            .iter()
+            .enumerate()
+            .take(6)
+            .map(|(i, k)| format!("{}. {}", i + 1, k.name()))
+            .collect();
+        let extra = if settings.custom_playlist.len() > 6 {
+            format!(" (+{} more)", settings.custom_playlist.len() - 6)
+        } else {
+            String::new()
+        };
+        format!(
+            "PLAYLIST ({}): {}{extra}",
+            settings.custom_playlist.len(),
+            names.join(" -> ")
+        )
+    };
+
+    commands.entity(body_entity).with_children(|body| {
+        body.spawn((
+            Text::new(format!(
+                "MINIGAME & PLAYLIST MENU   |   MODE: {} (O)",
+                settings.match_mode.label()
+            )),
+            font_vh(3.4),
+            TextColor(ACCENT_GOLD),
+        ));
+        body.spawn((
+            Text::new(format!(
+                "FILTER: {} (P)   |   SINGLE PICK: {}   |   {playlist_preview}",
+                settings.game_pack.label(),
+                settings.selected_game.name(),
+            )),
+            font_vh(2.1),
+            TextColor(TEXT_MUTED),
+        ));
+
+        for (idx, &kind) in catalog.iter().enumerate().take(end).skip(start) {
+            let selected = idx == cursor;
+            let played = settings.play_history.get(kind.name()).copied().unwrap_or(0);
+            let badge = if played == 0 {
+                "NEW!".to_string()
+            } else {
+                format!("played {played}x")
+            };
+            let bg = if selected {
+                Color::srgb(0.24, 0.28, 0.44)
+            } else {
+                Color::srgb(0.10, 0.11, 0.17)
+            };
+            let fg = if selected { ACCENT_GOLD } else { TEXT_PRIMARY };
+            let prefix = if selected { "> " } else { "  " };
+            body.spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    justify_content: JustifyContent::SpaceBetween,
+                    padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                    ..default()
+                },
+                BackgroundColor(bg),
+            ))
+            .with_children(|row| {
+                row.spawn((
+                    Text::new(format!("{prefix}{}. {}", idx + 1, kind.name())),
+                    font_vh(2.3),
+                    TextColor(fg),
+                ));
+                row.spawn((
+                    Text::new(format!("[{}]   [{badge}]", kind.category().label())),
+                    font_vh(2.0),
+                    TextColor(if played == 0 {
+                        Color::srgb(0.25, 0.90, 0.52)
+                    } else {
+                        TEXT_MUTED
+                    }),
+                ));
+            });
+        }
+
+        body.spawn((
+            Text::new(
+                "Up/Down: browse  |  ENTER: pick/add  |  A: add to playlist  |  D/Bksp: undo  |  C: clear  |  P: pack  |  O: mode  |  G/ESC: close",
+            ),
+            font_vh(1.9),
+            TextColor(TEXT_MUTED),
+            TextLayout::justify(Justify::Center),
+        ));
     });
 }
 

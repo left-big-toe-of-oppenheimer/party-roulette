@@ -191,6 +191,27 @@ impl Microgame for HigherLower {
         outbox.broadcast(ServerMsg::wait("Bets settled! Check the TV."));
     }
 
+    fn bot_hint(&self) -> crate::games::BotHint {
+        if self.reveal_timer > 0.0 {
+            return crate::games::BotHint::None;
+        }
+        // Expected-value optimal pick (no peeking at next_num!):
+        let pick = if self.current_num <= 28 {
+            2 // BIG +20
+        } else if self.current_num >= 72 {
+            3 // BIG -20
+        } else if self.current_num <= 50 {
+            0 // HIGHER
+        } else {
+            1 // LOWER
+        };
+        crate::games::BotHint::Choice {
+            correct: pick,
+            num_options: 4,
+            round_token: self.turn,
+        }
+    }
+
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.total_pts
             .iter()

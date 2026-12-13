@@ -61,6 +61,124 @@ impl GamePack {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BotSkill {
+    Easy,
+    #[default]
+    Medium,
+    Hard,
+    Pro,
+}
+
+impl BotSkill {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Easy => Self::Medium,
+            Self::Medium => Self::Hard,
+            Self::Hard => Self::Pro,
+            Self::Pro => Self::Easy,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Easy => "EASY",
+            Self::Medium => "MEDIUM",
+            Self::Hard => "HARD",
+            Self::Pro => "PRO",
+        }
+    }
+
+    /// Probability a bot chooses the right answer on quiz/reflex-choice games.
+    pub fn accuracy(self) -> f64 {
+        match self {
+            Self::Easy => 0.45,
+            Self::Medium => 0.72,
+            Self::Hard => 0.87,
+            Self::Pro => 0.96,
+        }
+    }
+
+    /// Min/max reaction delay in seconds before responding to prompts/lights.
+    pub fn reaction_range(self) -> (f32, f32) {
+        match self {
+            Self::Easy => (0.48, 1.05),
+            Self::Medium => (0.26, 0.58),
+            Self::Hard => (0.14, 0.34),
+            Self::Pro => (0.06, 0.18),
+        }
+    }
+
+    /// Angular steering noise (radians) for 2D arena movement.
+    pub fn aim_noise_rad(self) -> f32 {
+        match self {
+            Self::Easy => 0.62,
+            Self::Medium => 0.30,
+            Self::Hard => 0.14,
+            Self::Pro => 0.04,
+        }
+    }
+
+    /// How frequently (seconds) the bot refreshes its 2D arena steering target.
+    pub fn decision_interval(self) -> f32 {
+        match self {
+            Self::Easy => 0.26,
+            Self::Medium => 0.16,
+            Self::Hard => 0.10,
+            Self::Pro => 0.06,
+        }
+    }
+
+    /// Timing error standard scale (seconds) for Blind Timer & Rhythm Tap.
+    pub fn timing_jitter(self) -> f32 {
+        match self {
+            Self::Easy => 0.85,
+            Self::Medium => 0.42,
+            Self::Hard => 0.18,
+            Self::Pro => 0.07,
+        }
+    }
+
+    /// Taps per second for Button Mash / Shake Off intensity.
+    pub fn mash_hz(self) -> f32 {
+        match self {
+            Self::Easy => 3.8,
+            Self::Medium => 6.2,
+            Self::Hard => 9.0,
+            Self::Pro => 12.2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum MatchMode {
+    /// Classic Party Roulette with weighted random selection favoring never-played games + Chaos.
+    #[default]
+    Traditional,
+    /// Play one specific selected minigame immediately.
+    SingleGame,
+    /// Play a custom ordered playlist of minigames built in the Lobby menu.
+    CustomPlaylist,
+}
+
+impl MatchMode {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Traditional => Self::SingleGame,
+            Self::SingleGame => Self::CustomPlaylist,
+            Self::CustomPlaylist => Self::Traditional,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Traditional => "ROULETTE (UNPLAYED+)",
+            Self::SingleGame => "SINGLE GAME",
+            Self::CustomPlaylist => "CUSTOM PLAYLIST",
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -70,6 +188,12 @@ pub struct AppSettings {
     pub game_pack: GamePack,
     pub windowed: bool,
     pub port: u16,
+    pub bot_count: usize,
+    pub bot_skill: BotSkill,
+    pub match_mode: MatchMode,
+    pub selected_game: MicrogameKind,
+    pub custom_playlist: Vec<MicrogameKind>,
+    pub play_history: HashMap<String, u32>,
 }
 
 impl Default for AppSettings {
@@ -81,11 +205,21 @@ impl Default for AppSettings {
             game_pack: GamePack::All,
             windowed: false,
             port: DEFAULT_PORT,
+            bot_count: 0,
+            bot_skill: BotSkill::Medium,
+            match_mode: MatchMode::Traditional,
+            selected_game: MicrogameKind::SwordDuel,
+            custom_playlist: Vec::new(),
+            play_history: HashMap::new(),
         }
     }
 }
 
 impl AppSettings {
+    pub fn record_game_played(&mut self, kind: MicrogameKind) {
+        *self.play_history.entry(kind.name().to_string()).or_insert(0) += 1;
+    }
+
     pub fn load() -> Self {
         let Some(path) = config_file("settings.json") else {
             return Self::default();
@@ -96,6 +230,7 @@ impl AppSettings {
         match serde_json::from_str::<Self>(&raw) {
             Ok(mut s) => {
                 s.rounds = s.rounds.clamp(1, MicrogameKind::all().len());
+                s.bot_count = s.bot_count.min(6);
                 s
             }
             Err(e) => {
@@ -163,11 +298,12 @@ impl HallOfFame {
     }
 
     pub fn record_match(&mut self, players: &[Player]) {
-        if players.is_empty() {
+        let humans: Vec<&Player> = players.iter().filter(|p| !p.is_bot).collect();
+        if humans.is_empty() {
             return;
         }
         let max_score = players.iter().map(|p| p.total_score).max().unwrap_or(0);
-        for p in players {
+        for p in humans {
             let entry = self.records.entry(p.name.clone()).or_default();
             entry.matches_played += 1;
             if p.total_score > entry.best_score {
@@ -328,6 +464,7 @@ mod tests {
                 name: "Alice".into(),
                 color_idx: 0,
                 connected: true,
+                is_bot: false,
                 total_score: 420,
                 last_round_score: 100,
                 stats: AwardStats::default(),
@@ -337,6 +474,7 @@ mod tests {
                 name: "Bob".into(),
                 color_idx: 1,
                 connected: true,
+                is_bot: false,
                 total_score: 300,
                 last_round_score: 50,
                 stats: AwardStats::default(),
