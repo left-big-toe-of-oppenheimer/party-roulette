@@ -3,7 +3,9 @@
 A local multiplayer couch party game built in **Rust** with **Bevy 0.20.1** and an embedded **Axum** WebSocket server. One PC drives the TV (HDMI), and up to **12 friends** join instantly from their phone browsers over the same WiFi — **no phone app install required**.
 
 ## Highlights
-- **57 Built-In Microgames across 6 Categories** — Action Arena, Survival & Dodge, Sports & Territory, Reflex & Timing, Brain & Trivia, and Social & Creative — all score-balanced to a unified `160–240 pt` winner scale ([Score Audit](docs/SCORE_AUDIT.md)).
+- **63 Built-In Microgames across 6 Categories** — Action Arena (14), Survival & Dodge (14), Sports & Territory (12), Reflex & Timing (11), Brain & Trivia (7), and Social & Creative (5), including physics-driven arenas (Verlet chains, rigid-body torque seesaw, 3-body orbital gravity, magnetic dipoles, Rankine whirlpool, variable-mass bubbles) — all score-balanced to a unified `160–240 pt` winner scale ([Score Audit](docs/SCORE_AUDIT.md)).
+- **Real Console Match Menu & Live Gameplay Previews** — Press `TAB` for the dedicated Match Settings menu or `G` for the split-pane Minigame & Custom Playlist Picker with rapid hold-to-scroll, menu SFX, and a **live real-time animated preview** of every minigame.
+- **Organic 4-Tier AI Bots** (`EASY` / `MEDIUM` / `HARD` / `PRO`) — Smoothly curved steering, tangential obstacle sidestepping, and per-genre intelligence across all 63 games.
 - **10 Chaos & Mini-Variants** — Classic stakes (`Double Points`, `Opposite Day`, `Underdog Boost`), high-drama twists (`Winner Takes All`, `Leader Bounty`, `Robin Hood`), and live gameplay/physics/input variants (`Turbo 1.45x`, `Matrix Slow-Mo`, `Mirror World`, `Blitz Round`).
 - **Zero-Install Mobile Web Controller** (`assets/phone.html`) embedded directly into the binary with 7 adaptive modes: `hold`, `vote`, `buttons`, `draw` (multi-color touch canvas), `shake` (accelerometer + tap fallback), `pad` (multi-touch virtual thumbstick + action button), and `text` input — plus live floating reaction emotes.
 - **Commercial-Grade Reliability:**
@@ -47,12 +49,8 @@ cargo build --release
 | Context | Key | Action |
 |---|---|---|
 | **Lobby** | `Space` | Start match (requires ≥ 1 connected player or AI bot) |
-| **Lobby** | `Left` / `Right` (or `-` / `+`) | Adjust rounds per match (`1..=57`) |
-| **Lobby** | `B` / `K` | Add/cycle AI Bots (`0..=6`) and Bot Skill (`EASY` / `MEDIUM` / `HARD` / `PRO`) |
-| **Lobby** | `O` | Cycle Match Mode (`ROULETTE (UNPLAYED+)` / `SINGLE GAME` / `CUSTOM PLAYLIST`) |
-| **Lobby** | `G` | Open / close **Minigame & Custom Playlist Picker** (`Up/Down`, `Enter`, `A` add, `D/Bksp` undo, `C` clear) |
-| **Lobby** | `P` | Cycle Category / Game Pack (`ALL 57` / `ACTION ARENA` / `SURVIVAL & DODGE` / `SPORTS & TERRITORY` / `REFLEX & TIMING` / `BRAIN & TRIVIA` / `SOCIAL & CREATIVE`) |
-| **Lobby** | `X` | Toggle Chaos Modifiers (`ON` / `OFF`) |
+| **Lobby** | `TAB` | Open **Match Settings Menu** (Mode, Category Pack, Rounds, AI Bots, Bot Skill, Chaos, SFX) |
+| **Lobby** | `G` | Open **Minigame & Custom Playlist Picker** with **Live Animated Preview** (hold `Up/Down` for rapid scroll, `Enter`, `A` add, `D/Bksp` undo, `C` clear) |
 | **Lobby** | `C` | Remove disconnected `(offline)` players |
 | **Intro / Results** | `Space` | Skip countdown |
 | **In Match** | `Esc` | Open / close **Pause** overlay (`Space`: Resume, `R`: Return to Lobby) |

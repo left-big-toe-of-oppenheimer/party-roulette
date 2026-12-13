@@ -16,8 +16,8 @@ use config::{AppSettings, CliAction, HallOfFame, MatchMode};
 use games::MicrogameKind;
 use net::{JoinUrl, NetChannels, NetEvent, ServerMsg};
 use state::{
-    ActiveGame, GameState, INTRO_SECS, LobbyMenuState, Outbox, PauseState, Players, PromptBank,
-    RESULTS_SECS, RoundManager,
+    ActiveGame, GameState, INTRO_SECS, LobbyMenuState, LobbyMenuTab, Outbox, PauseState, Players,
+    PromptBank, RESULTS_SECS, RoundManager,
 };
 
 fn main() {
@@ -84,6 +84,7 @@ fn main() {
         .init_resource::<PauseState>()
         .init_resource::<LobbyMenuState>()
         .init_resource::<bots::BotController>()
+        .init_resource::<bots::PreviewSim>()
         .init_resource::<ui::LobbyUiState>()
         .init_resource::<ui::DrawingImageCache>()
         .init_resource::<fx::ScreenShake>()
@@ -114,7 +115,12 @@ fn main() {
         )
         .add_systems(
             Update,
-            (lobby_input, ui::update_lobby_ui, ui::sync_lobby_menu_overlay)
+            (
+                lobby_input,
+                ui::update_lobby_ui,
+                ui::sync_lobby_menu_overlay,
+                ui::update_lobby_preview_viewport,
+            )
                 .run_if(in_state(GameState::Lobby)),
         )
         // Intro
@@ -294,91 +300,267 @@ fn on_enter_lobby(
     outbox.broadcast(ServerMsg::wait("You're in! Waiting for host to start..."));
 }
 
+/// Returns true on initial press, then rapidly repeats while the key is held down.
+fn key_repeat(
+    keys: &ButtonInput<KeyCode>,
+    key: KeyCode,
+    timer: &mut f32,
+    dt: f32,
+) -> bool {
+    if keys.just_pressed(key) {
+        *timer = 0.28; // initial hold delay before rapid scroll
+        return true;
+    }
+    if keys.pressed(key) {
+        *timer -= dt;
+        if *timer <= 0.0 {
+            *timer = 0.055; // ~18 rows/sec rapid scroll
+            return true;
+        }
+    } else {
+        *timer = 0.0;
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lobby_input(
+    time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut players: ResMut<Players>,
     mut rounds: ResMut<RoundManager>,
     mut settings: ResMut<AppSettings>,
     mut menu: ResMut<LobbyMenuState>,
+    mut sfx: ResMut<sfx::SfxQueue>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    let dt = time.delta_secs();
+    let max_rounds = MicrogameKind::all().len();
     let mut changed = false;
 
-    // Toggle the interactive Minigame & Custom Playlist picker overlay with G.
-    if keys.just_pressed(KeyCode::KeyG) {
-        menu.open = !menu.open;
+    // Open/close the real Console Menu: TAB opens Match Settings, G opens Minigame Picker.
+    if keys.just_pressed(KeyCode::Tab) {
+        if menu.open {
+            menu.tab = match menu.tab {
+                LobbyMenuTab::Settings => LobbyMenuTab::Games,
+                LobbyMenuTab::Games => LobbyMenuTab::Settings,
+            };
+        } else {
+            menu.open = true;
+            menu.tab = LobbyMenuTab::Settings;
+        }
         menu.version = menu.version.wrapping_add(1);
+        sfx.play(sfx::SfxKind::MenuConfirm);
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        if menu.open && menu.tab == LobbyMenuTab::Games {
+            menu.open = false;
+        } else {
+            menu.open = true;
+            menu.tab = LobbyMenuTab::Games;
+        }
+        menu.version = menu.version.wrapping_add(1);
+        sfx.play(sfx::SfxKind::MenuConfirm);
         return;
     }
 
     if menu.open {
-        let catalog = settings.game_pack.kinds();
-        let len = catalog.len().max(1);
-        menu.cursor = menu.cursor.min(len - 1);
-
         if keys.just_pressed(KeyCode::Escape) {
             menu.open = false;
             menu.version = menu.version.wrapping_add(1);
+            sfx.play(sfx::SfxKind::MenuTick);
             return;
         }
-        if keys.just_pressed(KeyCode::ArrowUp) {
-            menu.cursor = if menu.cursor == 0 {
-                len - 1
-            } else {
-                menu.cursor - 1
-            };
+        if keys.just_pressed(KeyCode::Digit1) {
+            menu.tab = LobbyMenuTab::Settings;
             menu.version = menu.version.wrapping_add(1);
+            sfx.play(sfx::SfxKind::MenuTick);
+            return;
         }
-        if keys.just_pressed(KeyCode::ArrowDown) {
-            menu.cursor = (menu.cursor + 1) % len;
+        if keys.just_pressed(KeyCode::Digit2) {
+            menu.tab = LobbyMenuTab::Games;
             menu.version = menu.version.wrapping_add(1);
+            sfx.play(sfx::SfxKind::MenuTick);
+            return;
         }
-        if keys.just_pressed(KeyCode::KeyP) {
-            settings.game_pack = settings.game_pack.next();
-            menu.cursor = 0;
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
-        }
-        if keys.just_pressed(KeyCode::KeyO) {
-            settings.match_mode = settings.match_mode.next();
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
-        }
-        if keys.just_pressed(KeyCode::KeyA)
-            && let Some(&kind) = catalog.get(menu.cursor)
-        {
-            settings.custom_playlist.push(kind);
-            settings.match_mode = MatchMode::CustomPlaylist;
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
-        }
-        if (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::KeyD))
-            && settings.custom_playlist.pop().is_some()
-        {
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
-        }
-        if keys.just_pressed(KeyCode::KeyC) && !settings.custom_playlist.is_empty() {
-            settings.custom_playlist.clear();
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
-        }
-        if keys.just_pressed(KeyCode::Enter)
-            && let Some(&kind) = catalog.get(menu.cursor)
-        {
-            match settings.match_mode {
-                MatchMode::CustomPlaylist => {
-                    settings.custom_playlist.push(kind);
+
+        let up = key_repeat(&keys, KeyCode::ArrowUp, &mut menu.hold_up, dt);
+        let down = key_repeat(&keys, KeyCode::ArrowDown, &mut menu.hold_down, dt);
+        let left = key_repeat(&keys, KeyCode::ArrowLeft, &mut menu.hold_left, dt);
+        let right = key_repeat(&keys, KeyCode::ArrowRight, &mut menu.hold_right, dt);
+
+        match menu.tab {
+            LobbyMenuTab::Settings => {
+                const SETTINGS_ROWS: usize = 8;
+                if up {
+                    menu.settings_cursor = if menu.settings_cursor == 0 {
+                        SETTINGS_ROWS - 1
+                    } else {
+                        menu.settings_cursor - 1
+                    };
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
                 }
-                MatchMode::SingleGame | MatchMode::Traditional => {
-                    settings.selected_game = kind;
-                    settings.match_mode = MatchMode::SingleGame;
-                    menu.open = false;
+                if down {
+                    menu.settings_cursor = (menu.settings_cursor + 1) % SETTINGS_ROWS;
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                }
+                let enter = keys.just_pressed(KeyCode::Enter);
+                if left || right || enter {
+                    let dir_right = right || enter;
+                    match menu.settings_cursor {
+                        0 => {
+                            settings.match_mode = if dir_right {
+                                settings.match_mode.next()
+                            } else {
+                                settings.match_mode.next().next()
+                            };
+                            changed = true;
+                        }
+                        1 => {
+                            settings.game_pack = if dir_right {
+                                settings.game_pack.next()
+                            } else {
+                                // Cycle backwards through 7 packs
+                                let mut p = settings.game_pack;
+                                for _ in 0..6 {
+                                    p = p.next();
+                                }
+                                p
+                            };
+                            menu.game_cursor = 0;
+                            changed = true;
+                        }
+                        2 => {
+                            if dir_right {
+                                rounds.total_rounds = (rounds.total_rounds + 1).min(max_rounds);
+                            } else {
+                                rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
+                            }
+                            settings.rounds = rounds.total_rounds;
+                            changed = true;
+                        }
+                        3 => {
+                            settings.bot_count = if dir_right {
+                                (settings.bot_count + 1) % 7
+                            } else if settings.bot_count == 0 {
+                                6
+                            } else {
+                                settings.bot_count - 1
+                            };
+                            players.sync_bots(settings.bot_count, settings.bot_skill);
+                            changed = true;
+                        }
+                        4 => {
+                            settings.bot_skill = if dir_right {
+                                settings.bot_skill.next()
+                            } else {
+                                settings.bot_skill.next().next().next()
+                            };
+                            players.sync_bots(settings.bot_count, settings.bot_skill);
+                            changed = true;
+                        }
+                        5 => {
+                            settings.chaos_enabled = !settings.chaos_enabled;
+                            rounds.chaos_enabled = settings.chaos_enabled;
+                            changed = true;
+                        }
+                        6 => {
+                            let muted = sfx.toggle_mute();
+                            settings.muted = muted;
+                            changed = true;
+                        }
+                        7 if enter || right => {
+                            menu.tab = LobbyMenuTab::Games;
+                        }
+                        _ => {}
+                    }
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuConfirm);
                 }
             }
-            menu.version = menu.version.wrapping_add(1);
-            changed = true;
+            LobbyMenuTab::Games => {
+                let catalog = settings.game_pack.kinds();
+                let len = catalog.len().max(1);
+                menu.game_cursor = menu.game_cursor.min(len - 1);
+
+                if up {
+                    menu.game_cursor = if menu.game_cursor == 0 {
+                        len - 1
+                    } else {
+                        menu.game_cursor - 1
+                    };
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                }
+                if down {
+                    menu.game_cursor = (menu.game_cursor + 1) % len;
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                }
+                if keys.just_pressed(KeyCode::KeyP) || left || right {
+                    settings.game_pack = if left {
+                        let mut p = settings.game_pack;
+                        for _ in 0..6 {
+                            p = p.next();
+                        }
+                        p
+                    } else {
+                        settings.game_pack.next()
+                    };
+                    menu.game_cursor = 0;
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                    changed = true;
+                }
+                if keys.just_pressed(KeyCode::KeyO) {
+                    settings.match_mode = settings.match_mode.next();
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuConfirm);
+                    changed = true;
+                }
+                if keys.just_pressed(KeyCode::KeyA)
+                    && let Some(&kind) = catalog.get(menu.game_cursor)
+                {
+                    settings.custom_playlist.push(kind);
+                    settings.match_mode = MatchMode::CustomPlaylist;
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuConfirm);
+                    changed = true;
+                }
+                if (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::KeyD))
+                    && settings.custom_playlist.pop().is_some()
+                {
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                    changed = true;
+                }
+                if keys.just_pressed(KeyCode::KeyC) && !settings.custom_playlist.is_empty() {
+                    settings.custom_playlist.clear();
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuTick);
+                    changed = true;
+                }
+                if keys.just_pressed(KeyCode::Enter)
+                    && let Some(&kind) = catalog.get(menu.game_cursor)
+                {
+                    match settings.match_mode {
+                        MatchMode::CustomPlaylist => {
+                            settings.custom_playlist.push(kind);
+                        }
+                        MatchMode::SingleGame | MatchMode::Traditional => {
+                            settings.selected_game = kind;
+                            settings.match_mode = MatchMode::SingleGame;
+                            menu.open = false;
+                        }
+                    }
+                    menu.version = menu.version.wrapping_add(1);
+                    sfx.play(sfx::SfxKind::MenuConfirm);
+                    changed = true;
+                }
+            }
         }
         if changed {
             settings.save();
@@ -386,39 +568,11 @@ fn lobby_input(
         return;
     }
 
-    let max_rounds = MicrogameKind::all().len();
-
-    if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::Minus) {
-        rounds.total_rounds = rounds.total_rounds.saturating_sub(1).max(1);
-        settings.rounds = rounds.total_rounds;
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::Equal) {
-        rounds.total_rounds = (rounds.total_rounds + 1).min(max_rounds);
-        settings.rounds = rounds.total_rounds;
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::KeyP) {
-        settings.game_pack = settings.game_pack.next();
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::KeyX) {
-        settings.chaos_enabled = !settings.chaos_enabled;
-        rounds.chaos_enabled = settings.chaos_enabled;
-        changed = true;
-    }
+    // Quick shortcuts when menu is closed
     if keys.just_pressed(KeyCode::KeyB) {
         settings.bot_count = (settings.bot_count + 1) % 7;
         players.sync_bots(settings.bot_count, settings.bot_skill);
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::KeyK) {
-        settings.bot_skill = settings.bot_skill.next();
-        players.sync_bots(settings.bot_count, settings.bot_skill);
-        changed = true;
-    }
-    if keys.just_pressed(KeyCode::KeyO) {
-        settings.match_mode = settings.match_mode.next();
+        sfx.play(sfx::SfxKind::MenuTick);
         changed = true;
     }
     if keys.just_pressed(KeyCode::KeyC) {

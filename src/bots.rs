@@ -12,9 +12,9 @@ use rand::RngExt;
 use serde_json::{Value, json};
 
 use crate::config::BotSkill;
-use crate::games::{BotHint, GameCategory, Microgame, MicrogameKind, TvArena};
+use crate::games::{BotHint, GameCategory, Microgame, MicrogameKind, TvArena, TvView};
 use crate::net::{PlayerId, ServerMsg};
-use crate::state::{ChaosModifier, Outbox, Player, PlayerSnapshot};
+use crate::state::{ChaosModifier, Outbox, Player, PlayerSnapshot, Players};
 
 const FAKE_LIES: &[&str] = &[
     "A Victorian law about cheese",
@@ -37,9 +37,16 @@ const ACRONYM_WORDS: &[&str] = &[
 #[derive(Debug, Clone, Default)]
 struct BotBrain {
     decision_cd: f32,
+    send_cd: f32,
     dx: f32,
     dy: f32,
+    target_dx: f32,
+    target_dy: f32,
+    wander_phase: f32,
+    wander_freq: f32,
+    strafe_sign: f32,
     dash_cd: f32,
+    pending_dash: bool,
     // Choice / quiz state
     last_token: Option<usize>,
     pending_choice: Option<(f32, usize)>,
@@ -70,6 +77,94 @@ pub struct BotController {
     brains: HashMap<PlayerId, BotBrain>,
 }
 
+/// Runs a real-time mini-simulation of the currently highlighted minigame in the
+/// Lobby picker menu so players see a live animated gameplay preview next to each game!
+#[derive(Resource, Default)]
+pub struct PreviewSim {
+    pub active_kind: Option<MicrogameKind>,
+    pub game: Option<Box<dyn Microgame>>,
+    pub latest_view: Option<TvView>,
+    pub phone_mode: &'static str,
+    players: Players,
+    snapshots: Vec<PlayerSnapshot>,
+    outbox: Outbox,
+    bots: BotController,
+    elapsed: f32,
+    render_accum: f32,
+}
+
+impl PreviewSim {
+    pub fn ensure_kind(&mut self, kind: MicrogameKind) {
+        if self.active_kind == Some(kind) && self.game.is_some() {
+            return;
+        }
+        self.restart(kind);
+    }
+
+    fn restart(&mut self, kind: MicrogameKind) {
+        self.players = Players::default();
+        self.players.sync_bots(3, BotSkill::Hard);
+        // Short clean tags for the mini preview viewport
+        let short_names = ["RED", "BLU", "GLD"];
+        for (i, p) in self.players.list.iter_mut().enumerate() {
+            if let Some(n) = short_names.get(i) {
+                p.name = (*n).to_string();
+            }
+        }
+        self.snapshots = self.players.snapshots();
+        self.outbox = Outbox::default();
+        let prompt = if kind == MicrogameKind::MostLikely {
+            Some("Who is most likely to win tonight?".to_string())
+        } else {
+            None
+        };
+        let mut game = kind.build(prompt);
+        self.phone_mode = game.phone_mode();
+        game.on_enter(&self.snapshots, &mut self.outbox);
+        self.bots.reset_for_round(&self.players.list);
+        self.latest_view = Some(game.tv_view(&self.snapshots));
+        self.game = Some(game);
+        self.active_kind = Some(kind);
+        self.elapsed = 0.0;
+        self.render_accum = 0.0;
+    }
+
+    /// Advances the live preview simulation and returns `true` when the viewport should redraw (~20 FPS).
+    pub fn step(&mut self, dt: f32) -> bool {
+        let Some(kind) = self.active_kind else {
+            return false;
+        };
+        let Some(game) = self.game.as_mut() else {
+            return false;
+        };
+        let step_dt = dt.min(0.05);
+        self.elapsed += step_dt;
+        self.bots.tick(
+            step_dt,
+            kind,
+            BotSkill::Hard,
+            ChaosModifier::None,
+            &self.players.list,
+            &self.snapshots,
+            game.as_mut(),
+            &mut self.outbox,
+        );
+        self.outbox.queue.clear();
+        let done = game.update(step_dt, &mut self.outbox);
+        if done || self.elapsed >= 11.0 {
+            self.restart(kind);
+            return true;
+        }
+        self.render_accum += step_dt;
+        if self.render_accum >= 0.05 {
+            self.render_accum = 0.0;
+            self.latest_view = Some(game.tv_view(&self.snapshots));
+            return true;
+        }
+        false
+    }
+}
+
 impl BotController {
     pub fn reset_for_round(&mut self, players: &[Player]) {
         self.brains.clear();
@@ -78,7 +173,11 @@ impl BotController {
             self.brains.insert(
                 p.id.clone(),
                 BotBrain {
-                    decision_cd: rng.random_range(0.02..=0.14),
+                    decision_cd: rng.random_range(0.01..=0.08),
+                    send_cd: rng.random_range(0.0..=0.04),
+                    wander_phase: rng.random_range(0.0..std::f32::consts::TAU),
+                    wander_freq: rng.random_range(1.1..=2.2),
+                    strafe_sign: if rng.random_bool(0.5) { 1.0 } else { -1.0 },
                     dash_cd: rng.random_range(0.2..=0.7),
                     vote_delay: rng.random_range(0.6..=1.8),
                     ..Default::default()
@@ -188,173 +287,210 @@ fn step_arena_bot(
     arena: &TvArena,
 ) -> Option<Value> {
     brain.decision_cd -= dt;
+    brain.send_cd -= dt;
     brain.dash_cd = (brain.dash_cd - dt).max(0.0);
-    if brain.decision_cd > 0.0 {
-        return None;
-    }
-    brain.decision_cd = skill.decision_interval();
+    brain.wander_phase += dt * brain.wander_freq.max(1.2);
 
-    // Locate self in arena entities by name prefix.
-    let me = arena.entities.iter().find(|e| {
-        e.label
-            .as_deref()
-            .is_some_and(|l| l == bot_name || l.starts_with(bot_name))
-    })?;
+    // 1. Re-evaluate high-level desired steering target at skill-scaled cadence.
+    if brain.decision_cd <= 0.0 {
+        brain.decision_cd = skill.decision_interval();
 
-    let mut fx = 0.0_f32;
-    let mut fy = 0.0_f32;
-    let mut want_dash = false;
-
-    // 1. Stay away from walls (and inside shrinking ring if present).
-    if let Some(ring_r) = arena.ring_radius {
-        let dx = 0.5 - me.x;
-        let dy = 0.5 - me.y;
-        let dist = (dx * dx + dy * dy).sqrt();
-        if dist > ring_r * 0.72 && dist > 0.001 {
-            let push = ((dist - ring_r * 0.72) / (ring_r * 0.28).max(0.05)).clamp(0.2, 2.5);
-            fx += (dx / dist) * push * 2.2;
-            fy += (dy / dist) * push * 2.2;
-            if dist > ring_r * 0.88 {
-                want_dash = true;
-            }
-        }
-    } else {
-        if me.x < 0.12 {
-            fx += (0.12 - me.x) * 10.0;
-        } else if me.x > 0.88 {
-            fx -= (me.x - 0.88) * 10.0;
-        }
-        if me.y < 0.12 {
-            fy += (0.12 - me.y) * 10.0;
-        } else if me.y > 0.88 {
-            fy -= (me.y - 0.88) * 10.0;
-        }
-    }
-
-    let is_combat = matches!(
-        kind.category(),
-        GameCategory::ActionArena
-    );
-    let is_survival = matches!(kind.category(), GameCategory::SurvivalDodge);
-
-    // 2. Analyze arena rectangles (goals, safe zones, lava, laser walls, hot zones).
-    for r in &arena.rects {
-        let dx = r.x - me.x;
-        let dy = r.y - me.y;
-        let dist = (dx * dx + dy * dy).sqrt().max(0.01);
-        let is_danger_rect = (r.rgb.0 > 0.72 && r.rgb.1 < 0.35 && r.rgb.2 < 0.35)
-            || r.label.as_deref().is_some_and(|l| l.contains("LAVA") || l.contains("ZAP"));
-        let is_good_rect = r.label.as_deref().is_some_and(|l| {
-            l.contains("SAFE")
-                || l.contains("GOAL")
-                || l.contains("VAULT")
-                || l.contains("DROP")
-                || l.contains('+')
-        }) || (r.rgb.1 > 0.50 && r.rgb.0 < 0.45);
-
-        if is_danger_rect && dist < 0.28 {
-            let w = (0.28 - dist) * 6.0;
-            fx -= (dx / dist) * w;
-            fy -= (dy / dist) * w;
-            if dist < 0.12 {
-                want_dash = true;
-            }
-        } else if is_good_rect {
-            let w = if is_survival { 2.4 } else { 1.6 };
-            fx += (dx / dist) * w;
-            fy += (dy / dist) * w;
-        }
-    }
-
-    // 3. Analyze arena entities (other players, hazards, projectiles, collectibles).
-    let mut nearest_rival_dist = f32::MAX;
-    for e in &arena.entities {
-        if (e.x - me.x).abs() < 1e-4 && (e.y - me.y).abs() < 1e-4 {
-            continue;
-        }
-        let dx = e.x - me.x;
-        let dy = e.y - me.y;
-        let dist = (dx * dx + dy * dy).sqrt().max(0.01);
-        let is_player = e.label.is_some();
-
-        if is_player {
-            let is_boss_or_bomb = e
-                .label
+        if let Some(me) = arena.entities.iter().find(|e| {
+            e.label
                 .as_deref()
-                .is_some_and(|l| l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE"));
-            let i_am_boss = me
-                .label
-                .as_deref()
-                .is_some_and(|l| l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE"));
+                .is_some_and(|l| l == bot_name || l.starts_with(bot_name))
+        }) {
+            let mut fx = 0.0_f32;
+            let mut fy = 0.0_f32;
+            let mut want_dash = false;
+            let mut urgency = 0.55_f32;
 
-            if is_boss_or_bomb && !i_am_boss {
-                // Flee from bomb/zombie/boss!
-                if dist < 0.45 {
-                    let w = (0.45 - dist) * 5.5;
-                    fx -= (dx / dist) * w;
-                    fy -= (dy / dist) * w;
-                    if dist < 0.18 {
+            // Smooth wall / ring avoidance
+            if let Some(ring_r) = arena.ring_radius {
+                let dx = 0.5 - me.x;
+                let dy = 0.5 - me.y;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > ring_r * 0.68 && dist > 0.001 {
+                    let push = ((dist - ring_r * 0.68) / (ring_r * 0.32).max(0.05)).clamp(0.15, 2.5);
+                    fx += (dx / dist) * push * 2.4;
+                    fy += (dy / dist) * push * 2.4;
+                    urgency = urgency.max(0.95);
+                    if dist > ring_r * 0.86 {
                         want_dash = true;
                     }
                 }
-            } else if i_am_boss || is_combat {
-                // Chase nearest rival!
-                if dist < nearest_rival_dist {
-                    nearest_rival_dist = dist;
-                    fx += (dx / dist) * 2.1;
-                    fy += (dy / dist) * 2.1;
+            } else {
+                if me.x < 0.14 {
+                    fx += (0.14 - me.x) * 9.0;
+                } else if me.x > 0.86 {
+                    fx -= (me.x - 0.86) * 9.0;
                 }
-                if dist < 0.17 {
-                    want_dash = true;
+                if me.y < 0.14 {
+                    fy += (0.14 - me.y) * 9.0;
+                } else if me.y > 0.86 {
+                    fy -= (me.y - 0.86) * 9.0;
                 }
-            } else if dist < 0.10 {
-                // Slight personal-space separation in survival/collector games.
-                fx -= (dx / dist) * 0.5;
-                fy -= (dy / dist) * 0.5;
             }
-        } else {
-            // Non-player entity: classify as hazard vs collectible/zone.
-            let is_gold_or_cyan = (e.rgb.0 > 0.80 && e.rgb.1 > 0.65 && e.rgb.2 < 0.35)
-                || (e.rgb.2 > 0.72 && e.rgb.1 > 0.55);
-            let is_hazard = (e.rgb.0 > 0.65 && e.rgb.1 < 0.42 && e.rgb.2 < 0.38)
-                || (e.rgb.0 > 0.40 && e.rgb.1 > 0.25 && e.rgb.2 < 0.28 && e.radius >= 0.04) // boulders / quicksand
-                || e.rgb.0 < 0.25 && e.rgb.1 < 0.25 && e.rgb.2 < 0.25; // black hole
 
-            if is_hazard && dist < (e.radius + 0.22) {
-                let w = ((e.radius + 0.22 - dist) / 0.22).clamp(0.2, 3.5) * 3.2;
-                fx -= (dx / dist) * w;
-                fy -= (dy / dist) * w;
-                if dist < e.radius + 0.09 {
-                    want_dash = true;
+            let is_combat = matches!(kind.category(), GameCategory::ActionArena);
+            let is_survival = matches!(kind.category(), GameCategory::SurvivalDodge);
+
+            // Arena rectangles (zones, goals, lava, laser walls)
+            for r in &arena.rects {
+                let dx = r.x - me.x;
+                let dy = r.y - me.y;
+                let dist = (dx * dx + dy * dy).sqrt().max(0.01);
+                let is_danger_rect = (r.rgb.0 > 0.72 && r.rgb.1 < 0.35 && r.rgb.2 < 0.35)
+                    || r.label.as_deref().is_some_and(|l| l.contains("LAVA") || l.contains("ZAP"));
+                let is_good_rect = r.label.as_deref().is_some_and(|l| {
+                    l.contains("SAFE")
+                        || l.contains("GOAL")
+                        || l.contains("VAULT")
+                        || l.contains("DROP")
+                        || l.contains('+')
+                }) || (r.rgb.1 > 0.50 && r.rgb.0 < 0.45);
+
+                if is_danger_rect && dist < 0.30 {
+                    let w = (0.30 - dist) * 5.8;
+                    fx -= (dx / dist) * w;
+                    fy -= (dy / dist) * w;
+                    urgency = 1.0;
+                    if dist < 0.12 {
+                        want_dash = true;
+                    }
+                } else if is_good_rect {
+                    let w = if is_survival { 2.4 } else { 1.6 };
+                    fx += (dx / dist) * w;
+                    fy += (dy / dist) * w;
+                    urgency = urgency.max(0.85);
                 }
-            } else if is_gold_or_cyan && !is_hazard {
-                let w = (1.8 / (dist + 0.15)).clamp(0.6, 3.5);
-                fx += (dx / dist) * w;
-                fy += (dy / dist) * w;
+            }
+
+            // Entities (other players, hazards, projectiles, collectibles)
+            let mut nearest_rival_dist = f32::MAX;
+            for e in &arena.entities {
+                if (e.x - me.x).abs() < 1e-4 && (e.y - me.y).abs() < 1e-4 {
+                    continue;
+                }
+                let dx = e.x - me.x;
+                let dy = e.y - me.y;
+                let dist = (dx * dx + dy * dy).sqrt().max(0.01);
+                let nx = dx / dist;
+                let ny = dy / dist;
+                let is_player = e.label.is_some();
+
+                if is_player {
+                    let is_boss_or_bomb = e.label.as_deref().is_some_and(|l| {
+                        l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE")
+                    });
+                    let i_am_boss = me.label.as_deref().is_some_and(|l| {
+                        l.contains("BOSS") || l.contains("BOMB") || l.contains("ZOMBIE")
+                    });
+
+                    if is_boss_or_bomb && !i_am_boss {
+                        if dist < 0.48 {
+                            let w = (0.48 - dist) * 5.5;
+                            // Curve slightly tangentially while fleeing so bots don't get cornered!
+                            fx += (-nx + (-ny) * brain.strafe_sign * 0.35) * w;
+                            fy += (-ny + nx * brain.strafe_sign * 0.35) * w;
+                            urgency = 1.0;
+                            if dist < 0.18 {
+                                want_dash = true;
+                            }
+                        }
+                    } else if i_am_boss || is_combat {
+                        if dist < nearest_rival_dist {
+                            nearest_rival_dist = dist;
+                            // Slight curved strafe approach feels human & sets up flanking slashes!
+                            let curve = if dist > 0.18 { 0.25 * brain.strafe_sign } else { 0.0 };
+                            fx += (nx - ny * curve) * 2.2;
+                            fy += (ny + nx * curve) * 2.2;
+                            urgency = urgency.max(0.92);
+                        }
+                        if dist < 0.17 {
+                            want_dash = true;
+                        }
+                    } else if dist < 0.11 {
+                        fx -= nx * 0.6;
+                        fy -= ny * 0.6;
+                    }
+                } else {
+                    let is_gold_or_cyan = (e.rgb.0 > 0.80 && e.rgb.1 > 0.65 && e.rgb.2 < 0.35)
+                        || (e.rgb.2 > 0.72 && e.rgb.1 > 0.55);
+                    let is_hazard = (e.rgb.0 > 0.65 && e.rgb.1 < 0.42 && e.rgb.2 < 0.38)
+                        || (e.rgb.0 > 0.40 && e.rgb.1 > 0.25 && e.rgb.2 < 0.28 && e.radius >= 0.04)
+                        || (e.rgb.0 < 0.25 && e.rgb.1 < 0.25 && e.rgb.2 < 0.25);
+
+                    if is_hazard && dist < (e.radius + 0.24) {
+                        let w = ((e.radius + 0.24 - dist) / 0.24).clamp(0.2, 3.5) * 3.4;
+                        // Tangential sidestep around oncoming hazards (far more organic than backing straight up!)
+                        fx += (-nx - ny * brain.strafe_sign * 0.42) * w;
+                        fy += (-ny + nx * brain.strafe_sign * 0.42) * w;
+                        urgency = 1.0;
+                        if dist < e.radius + 0.095 {
+                            want_dash = true;
+                        }
+                    } else if is_gold_or_cyan && !is_hazard {
+                        let w = (1.8 / (dist + 0.15)).clamp(0.6, 3.5);
+                        fx += nx * w;
+                        fy += ny * w;
+                        urgency = urgency.max(0.88);
+                    }
+                }
+            }
+
+            // Smooth organic wander when cruising with no urgent target
+            if fx.abs() + fy.abs() < 0.22 {
+                let orbit_a = brain.wander_phase * 0.55;
+                fx += (0.5 + orbit_a.cos() * 0.22 - me.x) * 1.4;
+                fy += (0.5 + orbit_a.sin() * 0.22 - me.y) * 1.4;
+                urgency = 0.58;
+            }
+
+            // Apply smooth sinusoidal human-like steering drift instead of white-noise jitter!
+            let smooth_drift =
+                (brain.wander_phase.sin() * 0.65 + (brain.wander_phase * 1.73).cos() * 0.35)
+                    * skill.aim_noise_rad();
+            let desired_angle = fy.atan2(fx) + smooth_drift;
+            let mag = urgency.clamp(0.45, 1.0);
+            brain.target_dx = desired_angle.cos() * mag;
+            brain.target_dy = desired_angle.sin() * mag;
+
+            let mut rng = rand::rng();
+            // Occasionally flip strafe direction naturally so bots don't circle one way forever.
+            if rng.random_bool(0.04) {
+                brain.strafe_sign = -brain.strafe_sign;
+            }
+            if want_dash && brain.dash_cd <= 0.0 && rng.random_bool(skill.accuracy()) {
+                brain.pending_dash = true;
+                brain.dash_cd = match skill {
+                    BotSkill::Easy => 1.4,
+                    BotSkill::Medium => 0.9,
+                    BotSkill::Hard => 0.55,
+                    BotSkill::Pro => 0.32,
+                };
             }
         }
     }
 
-    // Gentle pull toward center if no strong signal so bots stay active.
-    if fx.abs() + fy.abs() < 0.15 {
-        fx += (0.5 - me.x) * 1.2;
-        fy += (0.5 - me.y) * 1.2;
-    }
+    // 2. Smoothly interpolate actual stick vector every frame (organic turning curves!).
+    let turn_rate = match skill {
+        BotSkill::Easy => 4.2,
+        BotSkill::Medium => 6.8,
+        BotSkill::Hard => 10.5,
+        BotSkill::Pro => 15.0,
+    };
+    let alpha = (1.0 - (-turn_rate * dt).exp()).clamp(0.0, 1.0);
+    brain.dx += (brain.target_dx - brain.dx) * alpha;
+    brain.dy += (brain.target_dy - brain.dy) * alpha;
 
-    let mut rng = rand::rng();
-    let angle = fy.atan2(fx) + rng.random_range(-skill.aim_noise_rad()..=skill.aim_noise_rad());
-    brain.dx = angle.cos();
-    brain.dy = angle.sin();
-
-    let fire_dash = want_dash && brain.dash_cd <= 0.0 && rng.random_bool(skill.accuracy());
-    if fire_dash {
-        brain.dash_cd = match skill {
-            BotSkill::Easy => 1.4,
-            BotSkill::Medium => 0.9,
-            BotSkill::Hard => 0.55,
-            BotSkill::Pro => 0.32,
-        };
+    // 3. Emit smooth stick updates at ~25Hz (or immediately when firing a dash).
+    if brain.send_cd > 0.0 && !brain.pending_dash {
+        return None;
     }
+    brain.send_cd = 0.04;
+    let fire_dash = brain.pending_dash;
+    brain.pending_dash = false;
 
     Some(json!({
         "dx": brain.dx,

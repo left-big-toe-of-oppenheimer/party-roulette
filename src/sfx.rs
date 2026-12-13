@@ -17,6 +17,8 @@ pub enum SfxKind {
     Alert,
     Boom,
     Fanfare,
+    MenuTick,
+    MenuConfirm,
 }
 
 #[derive(Asset, TypePath, Clone)]
@@ -78,6 +80,8 @@ pub struct SfxBank {
     alert: Handle<SynthClip>,
     boom: Handle<SynthClip>,
     fanfare: Handle<SynthClip>,
+    menu_tick: Handle<SynthClip>,
+    menu_confirm: Handle<SynthClip>,
 }
 
 #[derive(Resource, Default)]
@@ -138,6 +142,12 @@ fn build_sfx_bank(mut commands: Commands, mut clips: ResMut<Assets<SynthClip>>) 
             )
             .into(),
         }),
+        menu_tick: clips.add(SynthClip {
+            samples: synth_notes(&[(784.0, 0.032)], 0.14).into(),
+        }),
+        menu_confirm: clips.add(SynthClip {
+            samples: synth_notes(&[(587.33, 0.05), (880.0, 0.09)], 0.18).into(),
+        }),
     };
     commands.insert_resource(bank);
 }
@@ -159,6 +169,8 @@ fn play_queued_sfx(
             SfxKind::Alert => bank.alert.clone(),
             SfxKind::Boom => bank.boom.clone(),
             SfxKind::Fanfare => bank.fanfare.clone(),
+            SfxKind::MenuTick => bank.menu_tick.clone(),
+            SfxKind::MenuConfirm => bank.menu_confirm.clone(),
         };
         commands.spawn((AudioPlayer(handle), PlaybackSettings::DESPAWN));
     }

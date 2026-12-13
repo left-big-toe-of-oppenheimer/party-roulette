@@ -9,13 +9,14 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use qrcode::{Color as QrColor, QrCode};
 
+use crate::bots::PreviewSim;
 use crate::config::{AppSettings, BotSkill, GamePack, HallOfFame, MatchMode};
 use crate::fx::{ParticleQueue, ScreenShake, ShakeRoot};
 use crate::net::JoinUrl;
 use crate::sfx::{SfxKind, SfxQueue};
 use crate::state::{
-    ActiveGame, GameState, LobbyMenuState, PauseState, Players, RoundManager, compute_awards,
-    palette_color,
+    ActiveGame, GameState, LobbyMenuState, LobbyMenuTab, PauseState, Players, RoundManager,
+    compute_awards, palette_color,
 };
 
 const BG_DARK: Color = Color::srgb(0.07, 0.07, 0.12);
@@ -41,6 +42,9 @@ pub struct LobbyMenuOverlay;
 
 #[derive(Component)]
 pub struct LobbyMenuBody;
+
+#[derive(Component)]
+pub struct LobbyPreviewViewport;
 
 #[derive(Component)]
 pub struct PauseOverlay;
@@ -420,14 +424,14 @@ pub fn update_lobby_ui(
 
     let chaos_label = if settings.chaos_enabled { "ON" } else { "OFF" };
     let mode_detail = match settings.match_mode {
-        MatchMode::Traditional => format!("PACK: {} (P)  |  ROUNDS: {} (Left/Right)", settings.game_pack.label(), rounds.total_rounds),
-        MatchMode::SingleGame => format!("GAME: {} (G to pick)", settings.selected_game.name()),
-        MatchMode::CustomPlaylist => format!("PLAYLIST: {} games (G to edit)", settings.custom_playlist.len()),
+        MatchMode::Traditional => format!("{}  ({} rounds)", settings.game_pack.label(), rounds.total_rounds),
+        MatchMode::SingleGame => format!("SINGLE: {}", settings.selected_game.name()),
+        MatchMode::CustomPlaylist => format!("PLAYLIST ({} games)", settings.custom_playlist.len()),
     };
     for mut text in &mut cfg_q {
         text.0 = format!(
-            "MODE: {} (O)  |  {mode_detail}\nBOTS: {} (B)  |  BOT SKILL: {} (K)  |  CHAOS: {chaos_label} (X)  |  G: GAME & PLAYLIST MENU",
-            settings.match_mode.label(),
+            "{}  |  BOTS: {} ({})  |  CHAOS: {chaos_label}",
+            mode_detail,
             settings.bot_count,
             settings.bot_skill.label(),
         );
@@ -437,12 +441,12 @@ pub fn update_lobby_ui(
     for (mut text, mut color) in &mut hint_q {
         if connected > 0 {
             text.0 = format!(
-                "Press SPACE to start!  |  G: game/playlist menu  |  B/K: bots  |  C: clear offline  |  F11  |  {mute_tag}"
+                "SPACE: START MATCH   |   TAB: MATCH SETTINGS MENU   |   G: MINIGAMES & LIVE PREVIEW   |   {mute_tag}"
             );
             color.0 = ACCENT_GOLD;
         } else {
             text.0 = format!(
-                "Scan QR or press B to add AI bots!  |  G: game/playlist menu  |  F11  |  {mute_tag}"
+                "Scan QR or press TAB for Settings / Bots   |   G: MINIGAMES & LIVE PREVIEW   |   {mute_tag}"
             );
             color.0 = TEXT_MUTED;
         }
@@ -496,11 +500,15 @@ pub fn update_lobby_ui(
     });
 }
 
-/// Keeps the interactive Minigame & Custom Playlist Picker Overlay in sync while in Lobby.
+/// Keeps the real Console Menu (Match Settings + Split-Pane Minigame Picker with Live Preview) in sync.
+#[allow(clippy::too_many_arguments)]
 pub fn sync_lobby_menu_overlay(
     mut commands: Commands,
     menu: Res<LobbyMenuState>,
     settings: Res<AppSettings>,
+    rounds: Res<RoundManager>,
+    sfx: Res<SfxQueue>,
+    mut preview: ResMut<PreviewSim>,
     mut lobby_ui: ResMut<LobbyUiState>,
     mut overlay_q: Query<&mut Node, With<LobbyMenuOverlay>>,
     body_q: Query<(Entity, Option<&Children>), With<LobbyMenuBody>>,
@@ -529,107 +537,509 @@ pub fn sync_lobby_menu_overlay(
         }
     }
 
-    let catalog = settings.game_pack.kinds();
-    let total = catalog.len();
-    let cursor = menu.cursor.min(total.saturating_sub(1));
-    let window_size = 11usize;
-    let start = cursor.saturating_sub(window_size / 2);
-    let end = (start + window_size).min(total);
-    let start = end.saturating_sub(window_size);
-
-    let playlist_preview = if settings.custom_playlist.is_empty() {
-        "PLAYLIST: (empty — press A to add games!)".to_string()
-    } else {
-        let names: Vec<String> = settings
-            .custom_playlist
-            .iter()
-            .enumerate()
-            .take(6)
-            .map(|(i, k)| format!("{}. {}", i + 1, k.name()))
-            .collect();
-        let extra = if settings.custom_playlist.len() > 6 {
-            format!(" (+{} more)", settings.custom_playlist.len() - 6)
-        } else {
-            String::new()
-        };
-        format!(
-            "PLAYLIST ({}): {}{extra}",
-            settings.custom_playlist.len(),
-            names.join(" -> ")
-        )
-    };
+    let settings_active = menu.tab == LobbyMenuTab::Settings;
 
     commands.entity(body_entity).with_children(|body| {
-        body.spawn((
-            Text::new(format!(
-                "MINIGAME & PLAYLIST MENU   |   MODE: {} (O)",
-                settings.match_mode.label()
-            )),
-            font_vh(3.4),
-            TextColor(ACCENT_GOLD),
-        ));
-        body.spawn((
-            Text::new(format!(
-                "FILTER: {} (P)   |   SINGLE PICK: {}   |   {playlist_preview}",
-                settings.game_pack.label(),
-                settings.selected_game.name(),
-            )),
-            font_vh(2.1),
-            TextColor(TEXT_MUTED),
-        ));
-
-        for (idx, &kind) in catalog.iter().enumerate().take(end).skip(start) {
-            let selected = idx == cursor;
-            let played = settings.play_history.get(kind.name()).copied().unwrap_or(0);
-            let badge = if played == 0 {
-                "NEW!".to_string()
-            } else {
-                format!("played {played}x")
-            };
-            let bg = if selected {
-                Color::srgb(0.24, 0.28, 0.44)
-            } else {
-                Color::srgb(0.10, 0.11, 0.17)
-            };
-            let fg = if selected { ACCENT_GOLD } else { TEXT_PRIMARY };
-            let prefix = if selected { "> " } else { "  " };
-            body.spawn((
-                Node {
-                    width: Val::Percent(100.0),
-                    justify_content: JustifyContent::SpaceBetween,
-                    padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)),
-                    border_radius: BorderRadius::all(Val::Px(8.0)),
-                    ..default()
-                },
-                BackgroundColor(bg),
-            ))
-            .with_children(|row| {
-                row.spawn((
-                    Text::new(format!("{prefix}{}. {}", idx + 1, kind.name())),
-                    font_vh(2.3),
-                    TextColor(fg),
-                ));
-                row.spawn((
-                    Text::new(format!("[{}]   [{badge}]", kind.category().label())),
-                    font_vh(2.0),
-                    TextColor(if played == 0 {
-                        Color::srgb(0.25, 0.90, 0.52)
-                    } else {
-                        TEXT_MUTED
-                    }),
-                ));
+        // Top Console Tab Bar
+        body.spawn(Node {
+            width: Val::Percent(100.0),
+            column_gap: Val::Px(14.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::SpaceBetween,
+            margin: UiRect::bottom(Val::Vh(0.8)),
+            ..default()
+        })
+        .with_children(|bar| {
+            bar.spawn(Node {
+                column_gap: Val::Px(12.0),
+                ..default()
+            })
+            .with_children(|tabs| {
+                for (label, active) in [
+                    ("[1] MATCH SETTINGS", settings_active),
+                    ("[2] MINIGAMES & PLAYLIST", !settings_active),
+                ] {
+                    tabs.spawn((
+                        Node {
+                            padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
+                            border_radius: BorderRadius::all(Val::Px(10.0)),
+                            ..default()
+                        },
+                        BackgroundColor(if active {
+                            ACCENT_GOLD
+                        } else {
+                            Color::srgb(0.16, 0.17, 0.26)
+                        }),
+                    ))
+                    .with_children(|t| {
+                        t.spawn((
+                            Text::new(label),
+                            font_vh(2.5),
+                            TextColor(if active {
+                                Color::srgb(0.06, 0.06, 0.10)
+                            } else {
+                                TEXT_PRIMARY
+                            }),
+                        ));
+                    });
+                }
             });
-        }
+            bar.spawn((
+                Text::new("TAB: switch tab   |   ESC: close"),
+                font_vh(2.0),
+                TextColor(TEXT_MUTED),
+            ));
+        });
 
-        body.spawn((
-            Text::new(
-                "Up/Down: browse  |  ENTER: pick/add  |  A: add to playlist  |  D/Bksp: undo  |  C: clear  |  P: pack  |  O: mode  |  G/ESC: close",
-            ),
-            font_vh(1.9),
-            TextColor(TEXT_MUTED),
-            TextLayout::justify(Justify::Center),
-        ));
+        if settings_active {
+            // --- TAB 1: REAL DEDICATED MATCH SETTINGS MENU ---
+            let rows: [(&str, String, &str); 8] = [
+                (
+                    "MATCH MODE",
+                    format!("<  {}  >", settings.match_mode.label()),
+                    "Traditional Roulette favors never-played games; or pick Single / Custom Playlist",
+                ),
+                (
+                    "CATEGORY PACK",
+                    format!("<  {}  >", settings.game_pack.label()),
+                    "Filter the Roulette pool or Minigame Picker by genre",
+                ),
+                (
+                    "ROUNDS PER MATCH",
+                    format!("<  {}  >", rounds.total_rounds),
+                    "Hold Left/Right to rapidly adjust match length (1..63)",
+                ),
+                (
+                    "AI BOTS",
+                    format!("<  {}  >", settings.bot_count),
+                    "Add up to 6 organic AI bots that play every minigame",
+                ),
+                (
+                    "BOT SKILL",
+                    format!("<  {}  >", settings.bot_skill.label()),
+                    "Controls reaction speed, quiz accuracy, and arena precision",
+                ),
+                (
+                    "CHAOS & MINI-VARIANTS",
+                    format!("<  {}  >", if settings.chaos_enabled { "ON (10 VARIANTS)" } else { "OFF" }),
+                    "Turbo, Slow-Mo, Mirror Controls, Blitz, Winner Takes All, Leader Bounty & more",
+                ),
+                (
+                    "SOUND EFFECTS",
+                    format!("<  {}  >", if sfx.muted { "MUTED" } else { "ON" }),
+                    "Retro procedural SFX & menu audio feedback",
+                ),
+                (
+                    "OPEN MINIGAME PICKER & LIVE PREVIEW",
+                    "PRESS ENTER  -->".to_string(),
+                    "Browse all 63 games with live animated gameplay previews & build playlists",
+                ),
+            ];
+
+            for (i, (label, value, desc)) in rows.iter().enumerate() {
+                let selected = i == menu.settings_cursor;
+                body.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
+                        border_radius: BorderRadius::all(Val::Px(10.0)),
+                        row_gap: Val::Px(3.0),
+                        ..default()
+                    },
+                    BackgroundColor(if selected {
+                        Color::srgb(0.22, 0.26, 0.42)
+                    } else {
+                        Color::srgb(0.10, 0.11, 0.17)
+                    }),
+                ))
+                .with_children(|row| {
+                    row.spawn(Node {
+                        width: Val::Percent(100.0),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|top| {
+                        let prefix = if selected { "> " } else { "  " };
+                        top.spawn((
+                            Text::new(format!("{prefix}{label}")),
+                            font_vh(2.7),
+                            TextColor(if selected { ACCENT_GOLD } else { TEXT_PRIMARY }),
+                        ));
+                        top.spawn((
+                            Text::new(value.clone()),
+                            font_vh(2.7),
+                            TextColor(if selected {
+                                Color::WHITE
+                            } else {
+                                Color::srgb(0.75, 0.82, 0.96)
+                            }),
+                        ));
+                    });
+                    if selected {
+                        row.spawn((Text::new(*desc), font_vh(1.85), TextColor(TEXT_MUTED)));
+                    }
+                });
+            }
+
+            body.spawn((
+                Text::new("Up/Down: select row   |   Left/Right or ENTER: change value   |   TAB: Minigames   |   ESC: back to Lobby"),
+                font_vh(1.9),
+                TextColor(TEXT_MUTED),
+                TextLayout::justify(Justify::Center),
+            ));
+        } else {
+            // --- TAB 2: SPLIT-PANE MINIGAME PICKER + LIVE ANIMATED PREVIEW ---
+            let catalog = settings.game_pack.kinds();
+            let total = catalog.len();
+            let cursor = menu.game_cursor.min(total.saturating_sub(1));
+            let window_size = 10usize;
+            let start = cursor.saturating_sub(window_size / 2);
+            let end = (start + window_size).min(total);
+            let start = end.saturating_sub(window_size);
+            let highlighted = catalog.get(cursor).copied().unwrap_or(settings.selected_game);
+            preview.ensure_kind(highlighted);
+
+            body.spawn(Node {
+                width: Val::Percent(100.0),
+                column_gap: Val::Px(20.0),
+                align_items: AlignItems::Stretch,
+                ..default()
+            })
+            .with_children(|split| {
+                // LEFT PANE: Scrollable Game List
+                split
+                    .spawn(Node {
+                        width: Val::Percent(54.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        ..default()
+                    })
+                    .with_children(|left| {
+                        left.spawn((
+                            Text::new(format!(
+                                "PACK: {} (Left/Right)   |   {}/{}",
+                                settings.game_pack.label(),
+                                cursor + 1,
+                                total.max(1)
+                            )),
+                            font_vh(2.0),
+                            TextColor(TEXT_MUTED),
+                        ));
+
+                        for (idx, &kind) in catalog.iter().enumerate().take(end).skip(start) {
+                            let selected = idx == cursor;
+                            let played =
+                                settings.play_history.get(kind.name()).copied().unwrap_or(0);
+                            let badge = if played == 0 {
+                                "NEW!".to_string()
+                            } else {
+                                format!("{played}x")
+                            };
+                            let prefix = if selected { "> " } else { "  " };
+                            left.spawn((
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(if selected {
+                                    Color::srgb(0.24, 0.28, 0.44)
+                                } else {
+                                    Color::srgb(0.10, 0.11, 0.17)
+                                }),
+                            ))
+                            .with_children(|row| {
+                                row.spawn((
+                                    Text::new(format!("{prefix}{}. {}", idx + 1, kind.name())),
+                                    font_vh(2.2),
+                                    TextColor(if selected { ACCENT_GOLD } else { TEXT_PRIMARY }),
+                                ));
+                                row.spawn((
+                                    Text::new(badge),
+                                    font_vh(1.9),
+                                    TextColor(if played == 0 {
+                                        Color::srgb(0.25, 0.90, 0.52)
+                                    } else {
+                                        TEXT_MUTED
+                                    }),
+                                ));
+                            });
+                        }
+                    });
+
+                // RIGHT PANE: LIVE ANIMATED VIDEO PREVIEW CARD
+                split
+                    .spawn((
+                        Node {
+                            width: Val::Percent(46.0),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(8.0),
+                            padding: UiRect::all(Val::Px(14.0)),
+                            border_radius: BorderRadius::all(Val::Px(14.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.08, 0.09, 0.15)),
+                    ))
+                    .with_children(|right| {
+                        right
+                            .spawn(Node {
+                                width: Val::Percent(100.0),
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            })
+                            .with_children(|hdr| {
+                                hdr.spawn((
+                                    Text::new(highlighted.name()),
+                                    font_vh(2.6),
+                                    TextColor(ACCENT_GOLD),
+                                ));
+                                hdr.spawn((
+                                    Text::new(format!(
+                                        "LIVE PREVIEW  [{}]",
+                                        preview.phone_mode.to_uppercase()
+                                    )),
+                                    font_vh(1.75),
+                                    TextColor(Color::srgb(0.32, 0.92, 0.55)),
+                                ));
+                            });
+
+                        // Live animated viewport container (updated ~20 FPS by `update_lobby_preview_viewport`)
+                        right.spawn((
+                            LobbyPreviewViewport,
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Vh(34.0),
+                                position_type: PositionType::Relative,
+                                overflow: Overflow::clip(),
+                                border_radius: BorderRadius::all(Val::Px(10.0)),
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                padding: UiRect::all(Val::Px(10.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.05, 0.06, 0.10)),
+                        ));
+
+                        right.spawn((
+                            Text::new(format!(
+                                "[{}]  {}",
+                                highlighted.category().label(),
+                                highlighted.instructions()
+                            )),
+                            font_vh(1.85),
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                    });
+            });
+
+            // Playlist summary & controls footer
+            let playlist_preview = if settings.custom_playlist.is_empty() {
+                format!(
+                    "MODE: {} (O)   |   PLAYLIST: (empty — press A to build a custom match!)",
+                    settings.match_mode.label()
+                )
+            } else {
+                let names: Vec<String> = settings
+                    .custom_playlist
+                    .iter()
+                    .enumerate()
+                    .take(5)
+                    .map(|(i, k)| format!("{}. {}", i + 1, k.name()))
+                    .collect();
+                let extra = if settings.custom_playlist.len() > 5 {
+                    format!(" (+{} more)", settings.custom_playlist.len() - 5)
+                } else {
+                    String::new()
+                };
+                format!(
+                    "MODE: {} (O)   |   PLAYLIST ({}): {}{extra}",
+                    settings.match_mode.label(),
+                    settings.custom_playlist.len(),
+                    names.join(" -> ")
+                )
+            };
+            body.spawn((Text::new(playlist_preview), font_vh(1.95), TextColor(ACCENT_GOLD)));
+            body.spawn((
+                Text::new(
+                    "Hold Up/Down: rapid scroll  |  Left/Right: pack  |  ENTER: pick/add  |  A: add to playlist  |  D/Bksp: undo  |  C: clear  |  ESC: close",
+                ),
+                font_vh(1.75),
+                TextColor(TEXT_MUTED),
+                TextLayout::justify(Justify::Center),
+            ));
+        }
     });
+}
+
+/// Steps the live demo bot simulation and redraws the mini-TV preview viewport (~20 FPS).
+pub fn update_lobby_preview_viewport(
+    mut commands: Commands,
+    time: Res<Time>,
+    menu: Res<LobbyMenuState>,
+    settings: Res<AppSettings>,
+    mut preview: ResMut<PreviewSim>,
+    mut vp_q: Query<(Entity, &mut BackgroundColor, Option<&Children>), With<LobbyPreviewViewport>>,
+) {
+    if !menu.open || menu.tab != LobbyMenuTab::Games {
+        return;
+    }
+    let catalog = settings.game_pack.kinds();
+    let cursor = menu.game_cursor.min(catalog.len().saturating_sub(1));
+    let Some(&kind) = catalog.get(cursor) else {
+        return;
+    };
+    let switched = preview.active_kind != Some(kind);
+    preview.ensure_kind(kind);
+    let should_draw = preview.step(time.delta_secs()) || switched;
+    if !should_draw {
+        return;
+    }
+    let Some(view) = preview.latest_view.as_ref() else {
+        return;
+    };
+    let Ok((vp_entity, mut vp_bg, children)) = vp_q.single_mut() else {
+        return;
+    };
+    if let Some(children) = children {
+        for child in children.iter() {
+            commands.entity(child).despawn();
+        }
+    }
+
+    if let Some(arena) = &view.arena {
+        let (r, g, b) = arena.bg_rgb;
+        vp_bg.0 = Color::srgb(r, g, b);
+        commands.entity(vp_entity).with_children(|parent| {
+            // Optional shrinking ring
+            if let Some(ring_r) = arena.ring_radius {
+                let d_pct = (ring_r * 2.0 * 100.0).clamp(6.0, 100.0);
+                let (rr, rg, rb) = arena.ring_rgb;
+                parent.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(50.0 - d_pct * 0.5),
+                        top: Val::Percent(50.0 - d_pct * 0.5),
+                        width: Val::Percent(d_pct),
+                        height: Val::Percent(d_pct),
+                        border: UiRect::all(Val::Px(3.0)),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BorderColor::all(Color::srgb(rr, rg, rb)),
+                    BackgroundColor(Color::NONE),
+                ));
+            }
+            for rect in &arena.rects {
+                let w = (rect.w * 100.0).clamp(1.0, 100.0);
+                let h = (rect.h * 100.0).clamp(1.0, 100.0);
+                let (rr, rg, rb) = rect.rgb;
+                parent.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent((rect.x * 100.0 - w * 0.5).clamp(0.0, 100.0)),
+                        top: Val::Percent((rect.y * 100.0 - h * 0.5).clamp(0.0, 100.0)),
+                        width: Val::Percent(w),
+                        height: Val::Percent(h),
+                        border_radius: BorderRadius::all(Val::Px(3.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(rr, rg, rb)),
+                ));
+            }
+            for ent in &arena.entities {
+                let d = (ent.radius * 2.0 * 100.0).clamp(2.2, 40.0);
+                let (er, eg, eb) = ent.rgb;
+                let border_col = ent
+                    .border_rgb
+                    .map(|(br, bg, bb)| Color::srgb(br, bg, bb))
+                    .unwrap_or(Color::NONE);
+                parent.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent((ent.x * 100.0 - d * 0.5).clamp(0.0, 100.0)),
+                        top: Val::Percent((ent.y * 100.0 - d * 0.5).clamp(0.0, 100.0)),
+                        width: Val::Percent(d),
+                        height: Val::Percent(d),
+                        border: UiRect::all(Val::Px(if ent.border_rgb.is_some() { 1.5 } else { 0.0 })),
+                        border_radius: if ent.is_circle {
+                            BorderRadius::MAX
+                        } else {
+                            BorderRadius::all(Val::Px(3.0))
+                        },
+                        ..default()
+                    },
+                    BorderColor::all(border_col),
+                    BackgroundColor(Color::srgb(er, eg, eb)),
+                ));
+            }
+        });
+    } else {
+        // Non-arena preview: live animated spotlight + demo bot score/progress bars!
+        let (br, bg, bb) = view.banner_rgb;
+        vp_bg.0 = Color::srgb(br * 0.45, bg * 0.45, bb * 0.45);
+        commands.entity(vp_entity).with_children(|parent| {
+            if let Some(spot) = &view.spotlight {
+                let (sr, sg, sb) = spot.bg_rgb;
+                let (tr, tg, tb) = spot.text_rgb;
+                parent
+                    .spawn((
+                        Node {
+                            width: Val::Percent(94.0),
+                            padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
+                            margin: UiRect::bottom(Val::Px(8.0)),
+                            border_radius: BorderRadius::all(Val::Px(8.0)),
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(sr, sg, sb)),
+                    ))
+                    .with_children(|s| {
+                        s.spawn((
+                            Text::new(spot.text.clone()),
+                            font_vh(2.4),
+                            TextColor(Color::srgb(tr, tg, tb)),
+                            TextLayout::justify(Justify::Center),
+                        ));
+                    });
+            } else {
+                parent.spawn((
+                    Text::new(view.headline.clone()),
+                    font_vh(2.5),
+                    TextColor(ACCENT_GOLD),
+                    TextLayout::justify(Justify::Center),
+                ));
+            }
+            for e in view.entries.iter().take(3) {
+                let (cr, cg, cb) = e.color_rgb;
+                parent
+                    .spawn((
+                        Node {
+                            width: Val::Percent(92.0),
+                            justify_content: JustifyContent::SpaceBetween,
+                            padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                            margin: UiRect::vertical(Val::Px(2.0)),
+                            border_radius: BorderRadius::all(Val::Px(6.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(cr, cg, cb, 0.35)),
+                    ))
+                    .with_children(|row| {
+                        row.spawn((Text::new(e.name.clone()), font_vh(1.8), TextColor(Color::WHITE)));
+                        row.spawn((
+                            Text::new(e.status.clone()),
+                            font_vh(1.7),
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                    });
+            }
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------

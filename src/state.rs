@@ -742,12 +742,26 @@ pub struct PauseState {
     pub paused: bool,
 }
 
-/// Interactive Lobby overlay state for picking a single minigame or building a custom playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LobbyMenuTab {
+    #[default]
+    Settings,
+    Games,
+}
+
+/// Interactive Lobby console menu state (Match Settings + Minigame & Playlist Picker).
 #[derive(Resource, Default)]
 pub struct LobbyMenuState {
     pub open: bool,
-    pub cursor: usize,
+    pub tab: LobbyMenuTab,
+    pub settings_cursor: usize,
+    pub game_cursor: usize,
     pub version: u64,
+    // Key-repeat hold timers (seconds) for rapid arrow scrolling.
+    pub hold_up: f32,
+    pub hold_down: f32,
+    pub hold_left: f32,
+    pub hold_right: f32,
 }
 
 /// Manages round order, round index, and phase timers.
