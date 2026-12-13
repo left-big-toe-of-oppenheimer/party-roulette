@@ -21,6 +21,8 @@ pub enum GamePack {
     ReflexTiming,
     BrainTrivia,
     SocialCreative,
+    HeistCoop,
+    PiratesBuilding,
 }
 
 impl GamePack {
@@ -32,19 +34,23 @@ impl GamePack {
             Self::SportsTerritory => Self::ReflexTiming,
             Self::ReflexTiming => Self::BrainTrivia,
             Self::BrainTrivia => Self::SocialCreative,
-            Self::SocialCreative => Self::All,
+            Self::SocialCreative => Self::HeistCoop,
+            Self::HeistCoop => Self::PiratesBuilding,
+            Self::PiratesBuilding => Self::All,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 73 GAMES",
+            Self::All => "ALL 79 GAMES",
             Self::ActionArena => "ACTION ARENA (18)",
             Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
             Self::SportsTerritory => "SPORTS & TERRITORY (15)",
             Self::ReflexTiming => "REFLEX & TIMING (11)",
             Self::BrainTrivia => "BRAIN & TRIVIA (7)",
             Self::SocialCreative => "SOCIAL & CREATIVE (5)",
+            Self::HeistCoop => "HEIST & CO-OP (3)",
+            Self::PiratesBuilding => "PIRATES & BUILDING (3)",
         }
     }
 
@@ -57,6 +63,8 @@ impl GamePack {
             Self::ReflexTiming => MicrogameKind::by_category(GameCategory::ReflexTiming),
             Self::BrainTrivia => MicrogameKind::by_category(GameCategory::BrainTrivia),
             Self::SocialCreative => MicrogameKind::by_category(GameCategory::SocialCreative),
+            Self::HeistCoop => MicrogameKind::by_category(GameCategory::HeistCoop),
+            Self::PiratesBuilding => MicrogameKind::by_category(GameCategory::PiratesBuilding),
         }
     }
 }
@@ -421,15 +429,17 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_73_games() {
+    fn game_packs_cover_all_79_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
             + GamePack::SportsTerritory.kinds().len()
             + GamePack::ReflexTiming.kinds().len()
             + GamePack::BrainTrivia.kinds().len()
-            + GamePack::SocialCreative.kinds().len();
-        assert_eq!(all.len(), 73);
+            + GamePack::SocialCreative.kinds().len()
+            + GamePack::HeistCoop.kinds().len()
+            + GamePack::PiratesBuilding.kinds().len();
+        assert_eq!(all.len(), 79);
         assert_eq!(sum, all.len());
     }
 

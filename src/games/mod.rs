@@ -27,6 +27,7 @@ pub mod pack_physics2;
 pub mod pack_reflex;
 pub mod pack_sports;
 pub mod pack_survival;
+pub mod pack_themes;
 pub mod paint_turf;
 pub mod quick_math;
 pub mod red_light;
@@ -77,6 +78,8 @@ pub enum GameCategory {
     ReflexTiming,
     BrainTrivia,
     SocialCreative,
+    HeistCoop,
+    PiratesBuilding,
 }
 
 impl GameCategory {
@@ -88,6 +91,8 @@ impl GameCategory {
             Self::ReflexTiming => "REFLEX & TIMING",
             Self::BrainTrivia => "BRAIN & TRIVIA",
             Self::SocialCreative => "SOCIAL & CREATIVE",
+            Self::HeistCoop => "HEIST & CO-OP",
+            Self::PiratesBuilding => "PIRATES & BUILDING",
         }
     }
 }
@@ -263,6 +268,14 @@ pub enum MicrogameKind {
     FakeNews,
     MajorityRules,
     AcronymBattle,
+    // --- Heist & Co-op (3) ---
+    BankEscape,
+    BossRaid,
+    MeteorShield,
+    // --- Pirates & Building (3) ---
+    PirateBroadsides,
+    RaftRapids,
+    TowerStack,
 }
 
 impl MicrogameKind {
@@ -341,6 +354,12 @@ impl MicrogameKind {
             Self::FakeNews,
             Self::MajorityRules,
             Self::AcronymBattle,
+            Self::BankEscape,
+            Self::BossRaid,
+            Self::MeteorShield,
+            Self::PirateBroadsides,
+            Self::RaftRapids,
+            Self::TowerStack,
         ]
     }
 
@@ -431,6 +450,12 @@ impl MicrogameKind {
             | Self::FakeNews
             | Self::MajorityRules
             | Self::AcronymBattle => GameCategory::SocialCreative,
+
+            Self::BankEscape | Self::BossRaid | Self::MeteorShield => GameCategory::HeistCoop,
+
+            Self::PirateBroadsides | Self::RaftRapids | Self::TowerStack => {
+                GameCategory::PiratesBuilding
+            }
         }
     }
 
@@ -509,6 +534,12 @@ impl MicrogameKind {
             Self::FakeNews => "FAKE NEWS",
             Self::MajorityRules => "MAJORITY RULES",
             Self::AcronymBattle => "ACRONYM BATTLE",
+            Self::BankEscape => "BANK ESCAPE",
+            Self::BossRaid => "CO-OP: BOSS RAID",
+            Self::MeteorShield => "CO-OP: METEOR SHIELD",
+            Self::PirateBroadsides => "PIRATE BROADSIDES",
+            Self::RaftRapids => "RAFT RAPIDS",
+            Self::TowerStack => "TOWER STACK",
         }
     }
 
@@ -587,6 +618,12 @@ impl MicrogameKind {
             Self::FakeNews => "Write a convincing lie, then spot the real truth!",
             Self::MajorityRules => "4 party dilemmas — vote with the MAJORITY to score +60 pts!",
             Self::AcronymBattle => "Write the funniest meaning for the acronym, then vote!",
+            Self::BankEscape => "Grab GOLD from the central vault & haul it to the green VAN (+45)!",
+            Self::BossRaid => "CO-OP! Blast the central boss together for +100 team victory bonus!",
+            Self::MeteorShield => "CO-OP! Intercept incoming meteors to save the GOLD CORE (+100 ALL)!",
+            Self::PirateBroadsides => "Sail alongside rivals & FIRE! perpendicular cannon broadsides (+50)!",
+            Self::RaftRapids => "Weave your raft through river rocks & grab floating barrels (+25)!",
+            Self::TowerStack => "Tap DROP! when the swinging crane aligns to build the tallest tower!",
         }
     }
 
@@ -665,6 +702,12 @@ impl MicrogameKind {
             Self::FakeNews => Box::new(fake_news::FakeNews::new()),
             Self::MajorityRules => Box::new(pack_brain::MajorityRules::new()),
             Self::AcronymBattle => Box::new(pack_brain::AcronymBattle::new()),
+            Self::BankEscape => Box::new(pack_themes::BankEscape::new()),
+            Self::BossRaid => Box::new(pack_themes::BossRaid::new()),
+            Self::MeteorShield => Box::new(pack_themes::MeteorShield::new()),
+            Self::PirateBroadsides => Box::new(pack_themes::PirateBroadsides::new()),
+            Self::RaftRapids => Box::new(pack_themes::RaftRapids::new()),
+            Self::TowerStack => Box::new(pack_themes::TowerStack::new()),
         }
     }
 }
@@ -729,9 +772,9 @@ mod tests {
     }
 
     #[test]
-    fn all_73_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_79_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 73);
+        assert_eq!(all.len(), 79);
 
         let adversarial = [
             json!({}),

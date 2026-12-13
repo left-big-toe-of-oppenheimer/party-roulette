@@ -55,13 +55,14 @@ impl ChaosModifier {
         match kind.category() {
             GameCategory::ActionArena
             | GameCategory::SurvivalDodge
-            | GameCategory::SportsTerritory => {
+            | GameCategory::SportsTerritory
+            | GameCategory::HeistCoop => {
                 pool.push(Self::TurboMode);
                 pool.push(Self::SlowMoMode);
                 pool.push(Self::MirrorControls);
                 pool.push(Self::BlitzRound);
             }
-            GameCategory::ReflexTiming => {
+            GameCategory::ReflexTiming | GameCategory::PiratesBuilding => {
                 pool.push(Self::TurboMode);
                 pool.push(Self::SlowMoMode);
                 pool.push(Self::BlitzRound);

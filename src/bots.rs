@@ -683,8 +683,11 @@ fn step_hold_bot(
     }
 
     if let BotHint::Hold { should_hold, .. } = *hint {
-        // RhythmTap / DontBlink: pulse taps when `should_hold` becomes true.
-        if matches!(kind, MicrogameKind::RhythmTap | MicrogameKind::DontBlink) {
+        // RhythmTap / DontBlink / TowerStack: pulse taps when `should_hold` becomes true.
+        if matches!(
+            kind,
+            MicrogameKind::RhythmTap | MicrogameKind::DontBlink | MicrogameKind::TowerStack
+        ) {
             if should_hold && !brain.holding {
                 brain.holding = true;
                 if rng.random_bool(skill.accuracy()) {

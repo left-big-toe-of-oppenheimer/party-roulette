@@ -423,9 +423,9 @@ fn lobby_input(
                             settings.game_pack = if dir_right {
                                 settings.game_pack.next()
                             } else {
-                                // Cycle backwards through 7 packs
+                                // Cycle backwards through 9 packs
                                 let mut p = settings.game_pack;
-                                for _ in 0..6 {
+                                for _ in 0..8 {
                                     p = p.next();
                                 }
                                 p
@@ -503,7 +503,7 @@ fn lobby_input(
                 if keys.just_pressed(KeyCode::KeyP) || left || right {
                     settings.game_pack = if left {
                         let mut p = settings.game_pack;
-                        for _ in 0..6 {
+                        for _ in 0..8 {
                             p = p.next();
                         }
                         p
