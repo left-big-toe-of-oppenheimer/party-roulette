@@ -23,6 +23,8 @@ pub enum GamePack {
     SocialCreative,
     HeistCoop,
     PiratesBuilding,
+    KitchenFactory,
+    OneVsAll,
 }
 
 impl GamePack {
@@ -36,21 +38,25 @@ impl GamePack {
             Self::BrainTrivia => Self::SocialCreative,
             Self::SocialCreative => Self::HeistCoop,
             Self::HeistCoop => Self::PiratesBuilding,
-            Self::PiratesBuilding => Self::All,
+            Self::PiratesBuilding => Self::KitchenFactory,
+            Self::KitchenFactory => Self::OneVsAll,
+            Self::OneVsAll => Self::All,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 79 GAMES",
-            Self::ActionArena => "ACTION ARENA (18)",
+            Self::All => "ALL 103 GAMES",
+            Self::ActionArena => "ACTION ARENA (19)",
             Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
-            Self::SportsTerritory => "SPORTS & TERRITORY (15)",
-            Self::ReflexTiming => "REFLEX & TIMING (11)",
-            Self::BrainTrivia => "BRAIN & TRIVIA (7)",
-            Self::SocialCreative => "SOCIAL & CREATIVE (5)",
-            Self::HeistCoop => "HEIST & CO-OP (3)",
-            Self::PiratesBuilding => "PIRATES & BUILDING (3)",
+            Self::SportsTerritory => "SPORTS & TERRITORY (18)",
+            Self::ReflexTiming => "REFLEX & TIMING (13)",
+            Self::BrainTrivia => "BRAIN & TRIVIA (8)",
+            Self::SocialCreative => "SOCIAL & CREATIVE (6)",
+            Self::HeistCoop => "HEIST & CO-OP (7)",
+            Self::PiratesBuilding => "PIRATES & BUILDING (7)",
+            Self::KitchenFactory => "KITCHEN & FACTORY (4)",
+            Self::OneVsAll => "1-VS-ALL BOSSES (4)",
         }
     }
 
@@ -65,6 +71,8 @@ impl GamePack {
             Self::SocialCreative => MicrogameKind::by_category(GameCategory::SocialCreative),
             Self::HeistCoop => MicrogameKind::by_category(GameCategory::HeistCoop),
             Self::PiratesBuilding => MicrogameKind::by_category(GameCategory::PiratesBuilding),
+            Self::KitchenFactory => MicrogameKind::by_category(GameCategory::KitchenFactory),
+            Self::OneVsAll => MicrogameKind::by_category(GameCategory::OneVsAll),
         }
     }
 }
@@ -429,7 +437,7 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_79_games() {
+    fn game_packs_cover_all_103_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
@@ -438,8 +446,10 @@ mod tests {
             + GamePack::BrainTrivia.kinds().len()
             + GamePack::SocialCreative.kinds().len()
             + GamePack::HeistCoop.kinds().len()
-            + GamePack::PiratesBuilding.kinds().len();
-        assert_eq!(all.len(), 79);
+            + GamePack::PiratesBuilding.kinds().len()
+            + GamePack::KitchenFactory.kinds().len()
+            + GamePack::OneVsAll.kinds().len();
+        assert_eq!(all.len(), 103);
         assert_eq!(sum, all.len());
     }
 

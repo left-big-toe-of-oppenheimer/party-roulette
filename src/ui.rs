@@ -607,7 +607,7 @@ pub fn sync_lobby_menu_overlay(
                 (
                     "ROUNDS PER MATCH",
                     format!("<  {}  >", rounds.total_rounds),
-                    "Hold Left/Right to rapidly adjust match length (1..79)",
+                    "Hold Left/Right to rapidly adjust match length (1..103)",
                 ),
                 (
                     "AI BOTS",
@@ -632,7 +632,7 @@ pub fn sync_lobby_menu_overlay(
                 (
                     "OPEN MINIGAME PICKER & LIVE PREVIEW",
                     "PRESS ENTER  -->".to_string(),
-                    "Browse all 79 games with live animated gameplay previews & build playlists",
+                    "Browse all 103 games with live animated gameplay previews & build playlists",
                 ),
             ];
 

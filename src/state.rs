@@ -56,7 +56,9 @@ impl ChaosModifier {
             GameCategory::ActionArena
             | GameCategory::SurvivalDodge
             | GameCategory::SportsTerritory
-            | GameCategory::HeistCoop => {
+            | GameCategory::HeistCoop
+            | GameCategory::KitchenFactory
+            | GameCategory::OneVsAll => {
                 pool.push(Self::TurboMode);
                 pool.push(Self::SlowMoMode);
                 pool.push(Self::MirrorControls);

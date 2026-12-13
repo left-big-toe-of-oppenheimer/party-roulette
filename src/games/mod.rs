@@ -22,12 +22,15 @@ pub mod meteor_dodge;
 pub mod most_likely;
 pub mod pack_action;
 pub mod pack_brain;
+pub mod pack_heist_pirate;
+pub mod pack_kitchen_boss;
 pub mod pack_physics;
 pub mod pack_physics2;
 pub mod pack_reflex;
 pub mod pack_sports;
 pub mod pack_survival;
 pub mod pack_themes;
+pub mod pack_vehicles_party;
 pub mod paint_turf;
 pub mod quick_math;
 pub mod red_light;
@@ -80,6 +83,8 @@ pub enum GameCategory {
     SocialCreative,
     HeistCoop,
     PiratesBuilding,
+    KitchenFactory,
+    OneVsAll,
 }
 
 impl GameCategory {
@@ -93,6 +98,8 @@ impl GameCategory {
             Self::SocialCreative => "SOCIAL & CREATIVE",
             Self::HeistCoop => "HEIST & CO-OP",
             Self::PiratesBuilding => "PIRATES & BUILDING",
+            Self::KitchenFactory => "KITCHEN & FACTORY",
+            Self::OneVsAll => "1-VS-ALL BOSSES",
         }
     }
 }
@@ -208,6 +215,7 @@ pub enum MicrogameKind {
     TetherTug,
     ArtilleryIsland,
     LaserMirror,
+    DemolitionDerby,
     // --- Survival & Dodge (17) ---
     MeteorDodge,
     ZombieTag,
@@ -242,7 +250,10 @@ pub enum MicrogameKind {
     PinballPanic,
     DominoAvalanche,
     BilliardBreak,
-    // --- Reflex & Timing (11) ---
+    DriftCircuit,
+    VolleyballGravity,
+    CurlingStones,
+    // --- Reflex & Timing (13) ---
     RedLight,
     ColorLiar,
     MemoryFlash,
@@ -254,7 +265,9 @@ pub enum MicrogameKind {
     SimonReverse,
     RhythmTap,
     DontBlink,
-    // --- Brain & Trivia (7) ---
+    PassTheBeat,
+    CopycatDance,
+    // --- Brain & Trivia (8) ---
     QuickMath,
     HigherLower,
     UniqueBid,
@@ -262,20 +275,40 @@ pub enum MicrogameKind {
     WordScramble,
     CapitalQuiz,
     MinorityRules,
-    // --- Social & Creative (5) ---
+    AuctionHouse,
+    // --- Social & Creative (6) ---
     MostLikely,
     DrawVote,
     FakeNews,
     MajorityRules,
     AcronymBattle,
-    // --- Heist & Co-op (3) ---
+    HotTakeCourt,
+    // --- Heist & Co-op (7) ---
     BankEscape,
     BossRaid,
     MeteorShield,
-    // --- Pirates & Building (3) ---
+    LaserVaultCoop,
+    SafeCracker,
+    MuseumSwap,
+    BombDefusal,
+    // --- Pirates & Building (7) ---
     PirateBroadsides,
     RaftRapids,
     TowerStack,
+    KrakenAttack,
+    SinkingShip,
+    TreasureDig,
+    WindRegatta,
+    // --- Kitchen & Factory (4) ---
+    PizzaAssembly,
+    ConveyorSort,
+    PotionBrewing,
+    ReactorMeltdown,
+    // --- 1-vs-All Bosses (4) ---
+    GiantKaiju,
+    GhostMansion,
+    SecretSaboteur,
+    PuppetMaster,
 }
 
 impl MicrogameKind {
@@ -360,6 +393,30 @@ impl MicrogameKind {
             Self::PirateBroadsides,
             Self::RaftRapids,
             Self::TowerStack,
+            Self::DemolitionDerby,
+            Self::DriftCircuit,
+            Self::VolleyballGravity,
+            Self::CurlingStones,
+            Self::PassTheBeat,
+            Self::CopycatDance,
+            Self::AuctionHouse,
+            Self::HotTakeCourt,
+            Self::LaserVaultCoop,
+            Self::SafeCracker,
+            Self::MuseumSwap,
+            Self::BombDefusal,
+            Self::KrakenAttack,
+            Self::SinkingShip,
+            Self::TreasureDig,
+            Self::WindRegatta,
+            Self::PizzaAssembly,
+            Self::ConveyorSort,
+            Self::PotionBrewing,
+            Self::ReactorMeltdown,
+            Self::GiantKaiju,
+            Self::GhostMansion,
+            Self::SecretSaboteur,
+            Self::PuppetMaster,
         ]
     }
 
@@ -389,7 +446,8 @@ impl MicrogameKind {
             | Self::TrampolineRoyale
             | Self::TetherTug
             | Self::ArtilleryIsland
-            | Self::LaserMirror => GameCategory::ActionArena,
+            | Self::LaserMirror
+            | Self::DemolitionDerby => GameCategory::ActionArena,
 
             Self::MeteorDodge
             | Self::ZombieTag
@@ -423,7 +481,10 @@ impl MicrogameKind {
             | Self::OrbitalSlingshot
             | Self::PinballPanic
             | Self::DominoAvalanche
-            | Self::BilliardBreak => GameCategory::SportsTerritory,
+            | Self::BilliardBreak
+            | Self::DriftCircuit
+            | Self::VolleyballGravity
+            | Self::CurlingStones => GameCategory::SportsTerritory,
 
             Self::RedLight
             | Self::ColorLiar
@@ -435,7 +496,9 @@ impl MicrogameKind {
             | Self::OddOneOut
             | Self::SimonReverse
             | Self::RhythmTap
-            | Self::DontBlink => GameCategory::ReflexTiming,
+            | Self::DontBlink
+            | Self::PassTheBeat
+            | Self::CopycatDance => GameCategory::ReflexTiming,
 
             Self::QuickMath
             | Self::HigherLower
@@ -443,19 +506,41 @@ impl MicrogameKind {
             | Self::TrueOrFalse
             | Self::WordScramble
             | Self::CapitalQuiz
-            | Self::MinorityRules => GameCategory::BrainTrivia,
+            | Self::MinorityRules
+            | Self::AuctionHouse => GameCategory::BrainTrivia,
 
             Self::MostLikely
             | Self::DrawVote
             | Self::FakeNews
             | Self::MajorityRules
-            | Self::AcronymBattle => GameCategory::SocialCreative,
+            | Self::AcronymBattle
+            | Self::HotTakeCourt => GameCategory::SocialCreative,
 
-            Self::BankEscape | Self::BossRaid | Self::MeteorShield => GameCategory::HeistCoop,
+            Self::BankEscape
+            | Self::BossRaid
+            | Self::MeteorShield
+            | Self::LaserVaultCoop
+            | Self::SafeCracker
+            | Self::MuseumSwap
+            | Self::BombDefusal => GameCategory::HeistCoop,
 
-            Self::PirateBroadsides | Self::RaftRapids | Self::TowerStack => {
-                GameCategory::PiratesBuilding
-            }
+            Self::PirateBroadsides
+            | Self::RaftRapids
+            | Self::TowerStack
+            | Self::KrakenAttack
+            | Self::SinkingShip
+            | Self::TreasureDig
+            | Self::WindRegatta => GameCategory::PiratesBuilding,
+
+            Self::PizzaAssembly
+            | Self::ConveyorSort
+            | Self::PotionBrewing
+            | Self::ReactorMeltdown => GameCategory::KitchenFactory,
+
+            Self::GiantKaiju
+            | Self::GhostMansion
+            | Self::SecretSaboteur
+            | Self::PuppetMaster => GameCategory::OneVsAll,
         }
     }
 
@@ -540,6 +625,30 @@ impl MicrogameKind {
             Self::PirateBroadsides => "PIRATE BROADSIDES",
             Self::RaftRapids => "RAFT RAPIDS",
             Self::TowerStack => "TOWER STACK",
+            Self::DemolitionDerby => "DEMOLITION DERBY",
+            Self::DriftCircuit => "DRIFT CIRCUIT",
+            Self::VolleyballGravity => "VOLLEYBALL GRAVITY",
+            Self::CurlingStones => "CURLING STONES",
+            Self::PassTheBeat => "PASS THE BEAT",
+            Self::CopycatDance => "COPYCAT DANCE",
+            Self::AuctionHouse => "AUCTION HOUSE",
+            Self::HotTakeCourt => "HOT TAKE COURT",
+            Self::LaserVaultCoop => "LASER VAULT CO-OP",
+            Self::SafeCracker => "SAFE CRACKER",
+            Self::MuseumSwap => "MUSEUM SWAP",
+            Self::BombDefusal => "BOMB DEFUSAL",
+            Self::KrakenAttack => "CO-OP: KRAKEN ATTACK",
+            Self::SinkingShip => "CO-OP: SINKING SHIP",
+            Self::TreasureDig => "TREASURE DIG",
+            Self::WindRegatta => "WIND REGATTA",
+            Self::PizzaAssembly => "PIZZA ASSEMBLY",
+            Self::ConveyorSort => "CONVEYOR SORT",
+            Self::PotionBrewing => "POTION BREWING",
+            Self::ReactorMeltdown => "CO-OP: REACTOR MELTDOWN",
+            Self::GiantKaiju => "1vALL: GIANT KAIJU",
+            Self::GhostMansion => "1vALL: GHOST MANSION",
+            Self::SecretSaboteur => "1vALL: SECRET SABOTEUR",
+            Self::PuppetMaster => "1vALL: PUPPET MASTER",
         }
     }
 
@@ -624,6 +733,30 @@ impl MicrogameKind {
             Self::PirateBroadsides => "Sail alongside rivals & FIRE! perpendicular cannon broadsides (+50)!",
             Self::RaftRapids => "Weave your raft through river rocks & grab floating barrels (+25)!",
             Self::TowerStack => "Tap DROP! when the swinging crane aligns to build the tallest tower!",
+            Self::DemolitionDerby => "Build speed & BOOST! head-on into rivals to wreck them (+45)!",
+            Self::DriftCircuit => "Drift clockwise around the oval through G1->G2->G3->G4 (+30)!",
+            Self::VolleyballGravity => "Jump & spike the floaty beach ball onto the rival side (+55)!",
+            Self::CurlingStones => "Slide closest to the center bullseye — tap SWEEP! to cut ice friction!",
+            Self::PassTheBeat => "Tap BEAT! right on each accelerating pulse as BPM climbs!",
+            Self::CopycatDance => "Watch 5 directional dance moves on TV & repeat them in order!",
+            Self::AuctionHouse => "Bid on mystery chests using range hints — profit = value minus bid!",
+            Self::HotTakeCourt => "Vote AGREE or DISAGREE on spicy hot takes — majority wins (+60)!",
+            Self::LaserVaultCoop => "Hold the BLUE SWITCH to drop lasers while teammates haul DIAMONDS!",
+            Self::SafeCracker => "Tap LOCK! right when the gold dial needle overlaps the green pin!",
+            Self::MuseumSwap => "Haul art to EXIT (+75) — freeze/creep when RED MOTION SENSORS flash!",
+            Self::BombDefusal => "Read the logic clue on TV & cut the safe wire fastest!",
+            Self::KrakenAttack => "CO-OP! Dodge sweeping Kraken tentacles & fire cannons together (+100)!",
+            Self::SinkingShip => "CO-OP! Patch cyan hull leaks before flood hits 100% (+100 ALL)!",
+            Self::TreasureDig => "Follow HOT/WARM/COLD sonar glow & tap DIG! on the buried chest (+60)!",
+            Self::WindRegatta => "Sail with or across the shifting wind to tag golden buoys (+45)!",
+            Self::PizzaAssembly => "Hit 1:DOUGH -> 2:SAUCE -> 3:CHEESE -> 4:OVEN in order (+55)!",
+            Self::ConveyorSort => "Shove moving GOLD crates LEFT & CYAN crates RIGHT (+35)!",
+            Self::PotionBrewing => "Tap the 6 cauldron herbs in exact TV order — 1 mistake = BOOM!",
+            Self::ReactorMeltdown => "CO-OP! Vent overheating corner cores before any hits 100% (+100 ALL)!",
+            Self::GiantKaiju => "1vALL! Kaiju stomps choppers (+40) — Choppers fire missiles (+25)!",
+            Self::GhostMansion => "1vALL! Ghost vanishes in the dark — Explorers tap FLASH! to zap (+45)!",
+            Self::SecretSaboteur => "Check your phone for your secret role! Crew repairs, Saboteur breaks!",
+            Self::PuppetMaster => "1vALL! Master triggers sweeping laser TRAP! — Runners grab gold coins!",
         }
     }
 
@@ -708,6 +841,30 @@ impl MicrogameKind {
             Self::PirateBroadsides => Box::new(pack_themes::PirateBroadsides::new()),
             Self::RaftRapids => Box::new(pack_themes::RaftRapids::new()),
             Self::TowerStack => Box::new(pack_themes::TowerStack::new()),
+            Self::DemolitionDerby => Box::new(pack_vehicles_party::DemolitionDerby::new()),
+            Self::DriftCircuit => Box::new(pack_vehicles_party::DriftCircuit::new()),
+            Self::VolleyballGravity => Box::new(pack_vehicles_party::VolleyballGravity::new()),
+            Self::CurlingStones => Box::new(pack_vehicles_party::CurlingStones::new()),
+            Self::PassTheBeat => Box::new(pack_vehicles_party::PassTheBeat::new()),
+            Self::CopycatDance => Box::new(pack_vehicles_party::CopycatDance::new()),
+            Self::AuctionHouse => Box::new(pack_vehicles_party::AuctionHouse::new()),
+            Self::HotTakeCourt => Box::new(pack_vehicles_party::HotTakeCourt::new()),
+            Self::LaserVaultCoop => Box::new(pack_heist_pirate::LaserVaultCoop::new()),
+            Self::SafeCracker => Box::new(pack_heist_pirate::SafeCracker::new()),
+            Self::MuseumSwap => Box::new(pack_heist_pirate::MuseumSwap::new()),
+            Self::BombDefusal => Box::new(pack_heist_pirate::BombDefusal::new()),
+            Self::KrakenAttack => Box::new(pack_heist_pirate::KrakenAttack::new()),
+            Self::SinkingShip => Box::new(pack_heist_pirate::SinkingShip::new()),
+            Self::TreasureDig => Box::new(pack_heist_pirate::TreasureDig::new()),
+            Self::WindRegatta => Box::new(pack_heist_pirate::WindRegatta::new()),
+            Self::PizzaAssembly => Box::new(pack_kitchen_boss::PizzaAssembly::new()),
+            Self::ConveyorSort => Box::new(pack_kitchen_boss::ConveyorSort::new()),
+            Self::PotionBrewing => Box::new(pack_kitchen_boss::PotionBrewing::new()),
+            Self::ReactorMeltdown => Box::new(pack_kitchen_boss::ReactorMeltdown::new()),
+            Self::GiantKaiju => Box::new(pack_kitchen_boss::GiantKaiju::new()),
+            Self::GhostMansion => Box::new(pack_kitchen_boss::GhostMansion::new()),
+            Self::SecretSaboteur => Box::new(pack_kitchen_boss::SecretSaboteur::new()),
+            Self::PuppetMaster => Box::new(pack_kitchen_boss::PuppetMaster::new()),
         }
     }
 }
@@ -772,9 +929,9 @@ mod tests {
     }
 
     #[test]
-    fn all_79_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_103_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 79);
+        assert_eq!(all.len(), 103);
 
         let adversarial = [
             json!({}),

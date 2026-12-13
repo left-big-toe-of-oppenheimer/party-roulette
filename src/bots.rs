@@ -683,10 +683,14 @@ fn step_hold_bot(
     }
 
     if let BotHint::Hold { should_hold, .. } = *hint {
-        // RhythmTap / DontBlink / TowerStack: pulse taps when `should_hold` becomes true.
+        // RhythmTap / DontBlink / TowerStack / SafeCracker / PassTheBeat: pulse taps when `should_hold` becomes true.
         if matches!(
             kind,
-            MicrogameKind::RhythmTap | MicrogameKind::DontBlink | MicrogameKind::TowerStack
+            MicrogameKind::RhythmTap
+                | MicrogameKind::DontBlink
+                | MicrogameKind::TowerStack
+                | MicrogameKind::SafeCracker
+                | MicrogameKind::PassTheBeat
         ) {
             if should_hold && !brain.holding {
                 brain.holding = true;
