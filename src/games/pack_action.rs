@@ -206,7 +206,7 @@ impl Microgame for SwordDuel {
         }
         if is_dash(json) && self.duelists[idx].slash_cd <= 0.0 {
             let d = &mut self.duelists[idx];
-            d.slash_cd = 0.55;
+            d.slash_cd = 0.72;
             d.swing_timer = SWING_DURATION;
             d.swing_dir = -d.swing_dir;
             // Small forward lunge impulse when swinging.
@@ -354,7 +354,7 @@ impl Microgame for SwordDuel {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.duelists
             .iter()
-            .map(|d| (d.id.clone(), (d.hits as i32) * 45 + (d.parries as i32) * 10))
+            .map(|d| (d.id.clone(), ((d.hits as i32) * 35 + (d.parries as i32) * 10).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -780,6 +780,9 @@ impl Microgame for TugOfWar {
                 let power = if p.boost > 0.0 { 0.65 } else { 0.35 };
                 self.core_vx += (dx / d) * power * dt * 8.0;
                 self.core_vy += (dy / d) * power * dt * 8.0;
+                if self.last_pusher.as_deref() != Some(p.id.as_str()) {
+                    p.pts = (p.pts + 10).min(240);
+                }
                 self.last_pusher = Some(p.id.clone());
             }
         }
@@ -790,12 +793,12 @@ impl Microgame for TugOfWar {
         self.core_y = (self.core_y + self.core_vy * dt).clamp(0.08, 0.92);
 
         if ((self.core_x - self.target_x).powi(2) + (self.core_y - self.target_y).powi(2)).sqrt()
-            < 0.11
+            < 0.14
         {
             if let Some(winner) = self.last_pusher.clone()
                 && let Some(p) = self.pushers.iter_mut().find(|p| p.id == winner)
             {
-                p.pts += 75;
+                p.pts = (p.pts + 75).min(240);
             }
             self.core_x = 0.5;
             self.core_y = 0.5;
@@ -1225,7 +1228,7 @@ impl Microgame for SniperAlley {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.snipers
             .iter()
-            .map(|s| (s.id.clone(), (s.hits as i32) * 60))
+            .map(|s| (s.id.clone(), ((s.hits as i32) * 45).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -1392,7 +1395,7 @@ impl Microgame for MeteorTag {
             a.dash_cd = (a.dash_cd - dt).max(0.0);
             a.shield = (a.shield - dt).max(0.0);
             if i != self.boss_idx && a.shield <= 0.0 {
-                a.pts += 8.0 * dt;
+                a.pts += 5.0 * dt;
             }
             let base = if i == self.boss_idx { 0.35 } else { 0.33 };
             let mult = if a.dash > 0.0 { 1.6 } else { 1.0 };
@@ -1413,7 +1416,7 @@ impl Microgame for MeteorTag {
                 squashed += 1;
             }
         }
-        self.actors[self.boss_idx].pts += (squashed as f32) * 35.0;
+        self.actors[self.boss_idx].pts += (squashed as f32) * 25.0;
         false
     }
     fn on_exit(&mut self, outbox: &mut Outbox) {
@@ -1422,7 +1425,7 @@ impl Microgame for MeteorTag {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.actors
             .iter()
-            .map(|a| (a.id.clone(), a.pts.round() as i32))
+            .map(|a| (a.id.clone(), (a.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {

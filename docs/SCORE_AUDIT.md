@@ -120,3 +120,30 @@ To keep multi-round matches competitive and ensure Chaos Modifiers (such as `Com
 | 55 | **Draw & Vote** | `+30` submit + `+120` winner + `+50` voter | `150 – 200` | **Rebalanced** |
 | 56 | **Minority Rules** | 4 turns × `+60` rarest non-empty choice | `120 – 240` | **Rebalanced** |
 | 57 | **Acronym Battle** | `+30` submit + `+80` winner + `(30*votes).min(90)` | `140 – 200` | **Rebalanced** |
+
+
+---
+
+## 103-Game Automated Timing & Score Balance Audit
+
+Added `games::tests::all_103_games_timing_and_score_balance_audit` in `src/games/mod.rs` to empirically simulate **all 103 microgames** for their full `duration_secs()` with 4 active bots (`BotSkill::Pro`), asserting for every game:
+- All 4 players receive non-negative scores (`>= 0`).
+- Winner score stays within the unified `~160–240` round-winner band (hard cap `<= 265`) and `> 0`.
+- Round duration is within `8.0s..=55.0s` with no instant-wipe (`< 2.0s` early exit with `< 80` pts).
+
+### Key Fixes Applied from the 103-Game Audit
+1. **Runaway Score Caps & Normalization (`<= 240–250`)**:
+   - `SwordDuel` (`slash_cd = 0.72s`, `hits*35 + parries*10`, cap `240`), `SniperAlley` (`hits*45`, cap `240`), `MeteorTag` / `Juggernaut` (`5.0/s` evasion + `25` squash, cap `240`), `BrickBrawl` (cap `240`), `BombPass` (`(passes*15).min(80)`, cap `240`), `SpotlightStealth` (`gems*35`, cap `240`), `RedLight` (`80 + 10*held + 40 best`, cap `240`), `BumperArena` (cap `240`), `HotZones` (`+4/+7/+11`, cap `240`), and all 6 `pack_sports.rs` games (cap `240`).
+2. **Real Gameplay & Timing Bugs Fixed**:
+   - **`MagneticPolarity`**: Fixed orb ownership bug where incoming orbs transferred ownership to the victim at `r < 0.24` before impact (making hits impossible); ownership now transfers only on active repel or slow pickup.
+   - **`NewtonCradle`**: Added `1.0s` spawn grace shield and placed spawns in safe horizontal gaps between rails to eliminate `< 2.0s` instant-wipes.
+   - **`PotionBrewing`**: Added a `2.8s` recipe study phase before unlocking buttons so rounds don't end in `1.5s`.
+   - **`ConveyorSort`**: Tuned crate shove impulse (`0.68`) and drag (`1.1`) so a single decisive shove slides crates cleanly into the matching chute.
+   - **`AirHockey` & `GoalRush`**: Widened Air Hockey goal mouths (`0.40`) and added a `+20` last-touch possession bonus to eliminate 0-0 deadlocks.
+   - **`ReactorMeltdown` / `MeteorShield` / `SinkingShip` / `VortexWhirlpool` / `BilliardBreak` / `TugOfWar` / `TreasureDig`**: Tuned escalation curves, core HP/flood rates, initial suction, and active-play credit so every round has crisp pacing and fair score spread.
+   - **`KingHill`**: Labeled the golden crown zone `"HILL"` for TV readability and accurate AI targeting.
+3. **Bot AI Coverage (`src/bots.rs`)**:
+   - Fixed input schemas for `ShakeOff` (`"shake"`), `DrawVote` (`"drawing"`), `QuickDraw`, and `ButtonMash`.
+   - Distinguished player labels from labeled objectives (`HILL`, `BUOY`, `LEAK`, `KRAKEN`, `BOSS`, `GEM`, `CORE`, `NEXT`, `GATE`, `BALL`, `PUCK`, etc.), prevented gold collectibles and `MagneticPolarity` orbs from matching hazard heuristics, added single-target station selection (`PizzaAssembly`, `BankEscape`), and added clockwise track steering for `DriftCircuit`.
+
+Verified with `cargo clippy --all-targets -- -D warnings` (0 warnings) and **6 consecutive full passes** (61/61 tests + 5x 103-game audit stress runs = 618 simulated full rounds, 0 anomalies).

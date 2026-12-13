@@ -277,7 +277,7 @@ impl Microgame for BumperArena {
                 if b.alive {
                     pts += 100;
                 }
-                (b.id.clone(), pts)
+                (b.id.clone(), pts.min(240))
             })
             .collect()
     }

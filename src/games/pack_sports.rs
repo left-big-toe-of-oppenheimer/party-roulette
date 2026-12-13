@@ -131,9 +131,9 @@ impl HotZones {
     fn roll_zones(&mut self) {
         let mut rng = rand::rng();
         let specs: [(f32, (f32, f32, f32), &str); 3] = [
-            (5.0, (0.20, 0.45, 0.72), "+5"),
-            (10.0, (0.18, 0.56, 0.34), "+10"),
-            (15.0, (0.76, 0.58, 0.10), "+15"),
+            (4.0, (0.20, 0.45, 0.72), "+4"),
+            (7.0, (0.18, 0.56, 0.34), "+7"),
+            (11.0, (0.76, 0.58, 0.10), "+11"),
         ];
         self.zones = specs
             .iter()
@@ -200,7 +200,7 @@ impl Microgame for HotZones {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| (p.id.clone(), (p.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -336,7 +336,7 @@ impl Microgame for AirHockey {
         }
 
         // Top or bottom goal
-        if (self.py < 0.045 || self.py > 0.955) && (self.px - 0.5).abs() < 0.16 {
+        if (self.py < 0.045 || self.py > 0.955) && (self.px - 0.5).abs() < 0.20 {
             if let Some((who, _)) = self.last_touch.clone()
                 && let Some(p) = self.players.iter_mut().find(|p| p.id == who)
             {
@@ -361,7 +361,18 @@ impl Microgame for AirHockey {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| {
+                let touch_bonus = if self
+                    .last_touch
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == p.id)
+                {
+                    20
+                } else {
+                    0
+                };
+                (p.id.clone(), (p.pts.round() as i32 + touch_bonus).min(240))
+            })
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -369,7 +380,7 @@ impl Microgame for AirHockey {
             ArenaRect {
                 x: 0.5,
                 y: 0.025,
-                w: 0.32,
+                w: 0.40,
                 h: 0.04,
                 rgb: (0.90, 0.25, 0.30),
                 border_rgb: Some((1.0, 1.0, 1.0)),
@@ -378,7 +389,7 @@ impl Microgame for AirHockey {
             ArenaRect {
                 x: 0.5,
                 y: 0.975,
-                w: 0.32,
+                w: 0.40,
                 h: 0.04,
                 rgb: (0.20, 0.65, 0.95),
                 border_rgb: Some((1.0, 1.0, 1.0)),
@@ -555,7 +566,7 @@ impl Microgame for GemDelivery {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| (p.id.clone(), (p.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -688,7 +699,7 @@ impl Microgame for CheckpointRace {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| (p.id.clone(), (p.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -818,7 +829,7 @@ impl Microgame for BountyHunter {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| (p.id.clone(), (p.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
@@ -972,7 +983,7 @@ impl Microgame for BalloonPop {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), p.pts.round() as i32))
+            .map(|p| (p.id.clone(), (p.pts.round() as i32).min(240)))
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {

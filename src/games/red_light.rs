@@ -221,20 +221,20 @@ impl Microgame for RedLight {
             .map(|(id, &secs)| {
                 let alive = !self.eliminated.contains(id);
                 let mut pts = if alive {
-                    100 + (secs * 12.0).round() as i32
+                    80 + (secs * 10.0).round() as i32
                 } else {
                     (secs * 6.0).round() as i32
                 };
 
                 if alive && best_survivor_hold > 0.05 && (secs - best_survivor_hold).abs() < 0.05 {
-                    pts += 50;
+                    pts += 40;
                 } else if !any_survivor
                     && best_overall_hold > 0.05
                     && (secs - best_overall_hold).abs() < 0.05
                 {
-                    pts += 40;
+                    pts += 35;
                 }
-                (id.clone(), pts)
+                (id.clone(), pts.min(240))
             })
             .collect()
     }

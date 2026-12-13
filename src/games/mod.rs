@@ -981,4 +981,86 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn all_103_games_timing_and_score_balance_audit() {
+        use crate::bots::BotController;
+        use crate::config::BotSkill;
+        use crate::state::{ChaosModifier, Players};
+
+        let mut players = Players::default();
+        players.sync_bots(4, BotSkill::Hard);
+        let snaps = players.snapshots();
+
+        let mut anomalies: Vec<String> = Vec::new();
+        for kind in MicrogameKind::all() {
+            let prompt = if kind == MicrogameKind::MostLikely {
+                Some("Who is most likely to win?".into())
+            } else {
+                None
+            };
+            let mut game = kind.build(prompt);
+            let dur = game.duration_secs();
+            let mut outbox = Outbox::default();
+            let mut ctrl = BotController::default();
+
+            game.on_enter(&snaps, &mut outbox);
+            ctrl.reset_for_round(&players.list);
+
+            let dt = 0.05_f32;
+            let mut elapsed = 0.0_f32;
+            while elapsed < dur {
+                ctrl.tick(
+                    dt,
+                    kind,
+                    BotSkill::Hard,
+                    ChaosModifier::None,
+                    &players.list,
+                    &snaps,
+                    game.as_mut(),
+                    &mut outbox,
+                );
+                outbox.queue.clear();
+                elapsed += dt;
+                if game.update(dt, &mut outbox) {
+                    break;
+                }
+            }
+            game.on_exit(&mut outbox);
+            let sc = game.scores();
+            assert_eq!(sc.len(), 4, "{kind:?} must return a score for all 4 players");
+            let min_s = sc.iter().map(|(_, s)| *s).min().unwrap_or(0);
+            let max_s = sc.iter().map(|(_, s)| *s).max().unwrap_or(0);
+
+            assert!(min_s >= 0, "{kind:?} produced negative score: {min_s}");
+            assert!(
+                (8.0..=55.0).contains(&dur),
+                "{kind:?} duration_secs={dur} outside 8..=55s"
+            );
+
+            if max_s > 265 || max_s == 0 || (elapsed < 2.0 && max_s < 80) {
+                anomalies.push(format!(
+                    "{:24} | dur={:4.1}s | ran={:4.1}s | min={:3} | max={:3}",
+                    kind.name(),
+                    dur,
+                    elapsed,
+                    min_s,
+                    max_s
+                ));
+            }
+        }
+
+        if !anomalies.is_empty() {
+            println!("=== BALANCE / TIMING ANOMALIES ({}) ===", anomalies.len());
+            for line in &anomalies {
+                println!("  {line}");
+            }
+        }
+        assert!(
+            anomalies.is_empty(),
+            "Found {} balance/timing anomalies:\n{}",
+            anomalies.len(),
+            anomalies.join("\n")
+        );
+    }
 }

@@ -278,7 +278,7 @@ impl Microgame for BrickBrawl {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.paddles
             .iter()
-            .map(|p| (p.id.clone(), p.pts))
+            .map(|p| (p.id.clone(), p.pts.min(240)))
             .collect()
     }
 

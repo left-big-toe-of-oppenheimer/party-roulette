@@ -1104,7 +1104,7 @@ impl Microgame for SinkingShip {
             self.spawn_t = 1.65;
             self.leaks.push(Self::rand_leak());
         }
-        self.water = (self.water + (self.leaks.len() as f32) * 3.2 * dt).min(100.0);
+        self.water = (self.water + (self.leaks.len() as f32) * 1.75 * dt).min(100.0);
         for c in &mut self.crew {
             c.x = (c.x + c.ix * 0.40 * dt).clamp(0.06, 0.94);
             c.y = (c.y + c.iy * 0.40 * dt).clamp(0.06, 0.94);
@@ -1297,7 +1297,19 @@ impl Microgame for TreasureDig {
         outbox.broadcast(ServerMsg::wait("Hunt complete! Check the TV."));
     }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
-        self.diggers.iter().map(|d| (d.id.clone(), d.pts)).collect()
+        let best_d = self
+            .diggers
+            .iter()
+            .map(|d| ((d.x - self.chest_x).powi(2) + (d.y - self.chest_y).powi(2)).sqrt())
+            .fold(f32::MAX, f32::min);
+        self.diggers
+            .iter()
+            .map(|d| {
+                let dist = ((d.x - self.chest_x).powi(2) + (d.y - self.chest_y).powi(2)).sqrt();
+                let prox = if (dist - best_d).abs() < 0.02 { 25 } else { 0 };
+                (d.id.clone(), (d.pts + prox).min(240))
+            })
+            .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
         let mut entities = Vec::new();

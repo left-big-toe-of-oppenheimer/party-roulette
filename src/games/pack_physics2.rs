@@ -2082,9 +2082,12 @@ impl Microgame for BilliardBreak {
                     let nx = dx / dist;
                     let ny = dy / dist;
                     let rel = (p.vx - b.vx) * nx + (p.vy - b.vy) * ny;
-                    let impulse = rel.max(0.32) * 1.35;
+                    let impulse = rel.max(0.38) * 1.55;
                     b.vx += nx * impulse;
                     b.vy += ny * impulse;
+                    if b.owner.as_deref() != Some(p.id.as_str()) {
+                        p.pts = (p.pts + 8).min(240);
+                    }
                     b.owner = Some(p.id.clone());
                 }
             }
@@ -2130,7 +2133,7 @@ impl Microgame for BilliardBreak {
             }
             if POCKETS
                 .iter()
-                .any(|&(px, py)| (b.x - px).powi(2) + (b.y - py).powi(2) <= 0.072_f32.powi(2))
+                .any(|&(px, py)| (b.x - px).powi(2) + (b.y - py).powi(2) <= 0.095_f32.powi(2))
             {
                 if let Some(owner) = b.owner.clone() {
                     awards.push((owner, if b.is_eight { 60 } else { 35 }));
@@ -2226,6 +2229,7 @@ struct Dodger {
     iy: f32,
     dash: f32,
     dash_cd: f32,
+    grace: f32,
     alive: bool,
     survived: f32,
     cells: u32,
@@ -2287,6 +2291,7 @@ impl Microgame for NewtonCradle {
             RailSphere { rail_y: 0.74, x: 0.82, vx: -0.52 },
         ];
         let n = players.len().max(1);
+        let safe_ys = [0.12_f32, 0.38, 0.62, 0.88];
         for (i, p) in players.iter().enumerate() {
             let x = 0.20 + (i as f32 / n as f32) * 0.60;
             self.players.push(Dodger {
@@ -2294,11 +2299,12 @@ impl Microgame for NewtonCradle {
                 name: p.name.clone(),
                 rgb: p.color_rgb,
                 x,
-                y: 0.12,
+                y: safe_ys[i % safe_ys.len()],
                 ix: 0.0,
                 iy: 0.0,
                 dash: 0.0,
                 dash_cd: 0.0,
+                grace: 1.0,
                 alive: true,
                 survived: 0.0,
                 cells: 0,
@@ -2362,13 +2368,16 @@ impl Microgame for NewtonCradle {
             p.survived += dt;
             p.dash = (p.dash - dt).max(0.0);
             p.dash_cd = (p.dash_cd - dt).max(0.0);
+            p.grace = (p.grace - dt).max(0.0);
             let spd = if p.dash > 0.0 { 0.56 } else { 0.34 };
             p.x = (p.x + p.ix * spd * dt).clamp(0.05, 0.95);
             p.y = (p.y + p.iy * spd * dt).clamp(0.05, 0.95);
-            if self.spheres.iter().any(|s| {
-                s.vx.abs() > 0.05
-                    && (p.x - s.x).powi(2) + (p.y - s.rail_y).powi(2) <= 0.066_f32.powi(2)
-            }) {
+            if p.grace <= 0.0
+                && self.spheres.iter().any(|s| {
+                    s.vx.abs() > 0.05
+                        && (p.x - s.x).powi(2) + (p.y - s.rail_y).powi(2) <= 0.064_f32.powi(2)
+                })
+            {
                 p.alive = false;
                 outbox.send_to(p.id.clone(), ServerMsg::wait("SMASHED BY SPHERE!\nWatch TV!"));
                 continue;

@@ -236,7 +236,7 @@ impl BotController {
             let maybe_input: Option<Value> = match mode {
                 "pad" => {
                     if let Some(arena) = &view.arena {
-                        step_arena_bot(brain, dt, kind, skill, &bot_name, arena)
+                        step_arena_bot(brain, dt, kind, skill, &bot_name, snapshots, arena)
                     } else {
                         None
                     }
@@ -284,6 +284,7 @@ fn step_arena_bot(
     kind: MicrogameKind,
     skill: BotSkill,
     bot_name: &str,
+    snapshots: &[PlayerSnapshot],
     arena: &TvArena,
 ) -> Option<Value> {
     brain.decision_cd -= dt;
@@ -332,23 +333,86 @@ fn step_arena_bot(
                 }
             }
 
-            let is_combat = matches!(kind.category(), GameCategory::ActionArena);
+            let is_combat = (matches!(
+                kind.category(),
+                GameCategory::ActionArena | GameCategory::OneVsAll
+            ) && kind != MicrogameKind::TugOfWar)
+                || matches!(
+                    kind,
+                    MicrogameKind::PirateBroadsides
+                        | MicrogameKind::BossRaid
+                        | MicrogameKind::KrakenAttack
+                );
             let is_survival = matches!(kind.category(), GameCategory::SurvivalDodge);
 
-            // Arena rectangles (zones, goals, lava, laser walls)
+            // Arena rectangles (zones, goals, lava, laser walls, heist/kitchen stations)
+            // Track single best good rect so symmetric 4-corner stations (Pizza/Drift) don't cancel to (0,0)!
+            let mut best_good_rect: Option<(f32, f32, f32)> = None;
+            let carrying = me
+                .label
+                .as_deref()
+                .is_some_and(|l| l.contains("[GOLD]") || l.contains("[GEM]"));
+            let wanted_stage: Option<&str> = if carrying {
+                Some("__CARRY_DROP__")
+            } else if matches!(
+                kind,
+                MicrogameKind::BankEscape | MicrogameKind::LaserVaultCoop
+            ) {
+                Some("__CARRY_PICKUP__")
+            } else {
+                me.label.as_deref().and_then(|l| {
+                    if l.contains("[S1:") {
+                        Some("1:DOUGH")
+                    } else if l.contains("[S2:") {
+                        Some("2:SAUCE")
+                    } else if l.contains("[S3:") {
+                        Some("3:CHEESE")
+                    } else if l.contains("[S4:") {
+                        Some("4:OVEN")
+                    } else {
+                        None
+                    }
+                })
+            };
+
             for r in &arena.rects {
                 let dx = r.x - me.x;
                 let dy = r.y - me.y;
                 let dist = (dx * dx + dy * dy).sqrt().max(0.01);
                 let is_danger_rect = (r.rgb.0 > 0.72 && r.rgb.1 < 0.35 && r.rgb.2 < 0.35)
-                    || r.label.as_deref().is_some_and(|l| l.contains("LAVA") || l.contains("ZAP"));
-                let is_good_rect = r.label.as_deref().is_some_and(|l| {
-                    l.contains("SAFE")
-                        || l.contains("GOAL")
-                        || l.contains("VAULT")
-                        || l.contains("DROP")
-                        || l.contains('+')
-                }) || (r.rgb.1 > 0.50 && r.rgb.0 < 0.45);
+                    || r.label.as_deref().is_some_and(|l| {
+                        l.contains("LAVA") || l.contains("ZAP") || l.contains("LASER")
+                    });
+                let is_stage_match = wanted_stage.is_some_and(|st| {
+                    if st == "__CARRY_DROP__" {
+                        r.label
+                            .as_deref()
+                            .is_some_and(|l| l.contains("VAN") || l.contains("EXIT") || l.contains("DROP"))
+                    } else if st == "__CARRY_PICKUP__" {
+                        r.label
+                            .as_deref()
+                            .is_some_and(|l| l.contains("VAULT") || l.contains("DIAMOND") || l.contains("SWITCH"))
+                    } else {
+                        r.label.as_deref() == Some(st)
+                    }
+                });
+                let is_good_rect = is_stage_match
+                    || (wanted_stage.is_none()
+                        && kind != MicrogameKind::TugOfWar
+                        && (r.label.as_deref().is_some_and(|l| {
+                            l.contains("SAFE")
+                                || l.contains("GOAL")
+                                || l.contains("VAULT")
+                                || l.contains("DROP")
+                                || l.contains("EXIT")
+                                || l.contains("VAN")
+                                || l.contains("SWITCH")
+                                || l.contains("DIAMOND")
+                                || l.contains("CORE")
+                                || l.contains("NODE")
+                                || l.contains('+')
+                                || l.starts_with('G')
+                        }) || (r.rgb.1 > 0.50 && r.rgb.0 < 0.45)));
 
                 if is_danger_rect && dist < 0.30 {
                     let w = (0.30 - dist) * 5.8;
@@ -359,14 +423,24 @@ fn step_arena_bot(
                         want_dash = true;
                     }
                 } else if is_good_rect {
-                    let w = if is_survival { 2.4 } else { 1.6 };
-                    fx += (dx / dist) * w;
-                    fy += (dy / dist) * w;
-                    urgency = urgency.max(0.85);
+                    // For DriftCircuit, pick the gate clockwise ahead; otherwise pick nearest good rect!
+                    let score = if is_stage_match { 0.0 } else { dist };
+                    if best_good_rect.is_none_or(|(_, _, bd)| score < bd) {
+                        best_good_rect = Some((dx / dist, dy / dist, score));
+                    }
+                    if dist < 0.12 {
+                        want_dash = true;
+                    }
                 }
             }
+            if let Some((gx, gy, _)) = best_good_rect {
+                let w = if is_survival { 2.6 } else { 2.2 };
+                fx += gx * w;
+                fy += gy * w;
+                urgency = urgency.max(0.90);
+            }
 
-            // Entities (other players, hazards, projectiles, collectibles)
+            // Entities (other players, hazards, projectiles, collectibles, bosses, leaks, balls)
             let mut nearest_rival_dist = f32::MAX;
             for e in &arena.entities {
                 if (e.x - me.x).abs() < 1e-4 && (e.y - me.y).abs() < 1e-4 {
@@ -377,7 +451,11 @@ fn step_arena_bot(
                 let dist = (dx * dx + dy * dy).sqrt().max(0.01);
                 let nx = dx / dist;
                 let ny = dy / dist;
-                let is_player = e.label.is_some();
+                let is_player = e.label.as_deref().is_some_and(|lbl| {
+                    snapshots
+                        .iter()
+                        .any(|s| lbl == s.name || lbl.starts_with(&s.name))
+                });
 
                 if is_player {
                     let is_boss_or_bomb = e.label.as_deref().is_some_and(|l| {
@@ -390,7 +468,6 @@ fn step_arena_bot(
                     if is_boss_or_bomb && !i_am_boss {
                         if dist < 0.48 {
                             let w = (0.48 - dist) * 5.5;
-                            // Curve slightly tangentially while fleeing so bots don't get cornered!
                             fx += (-nx + (-ny) * brain.strafe_sign * 0.35) * w;
                             fy += (-ny + nx * brain.strafe_sign * 0.35) * w;
                             urgency = 1.0;
@@ -401,13 +478,12 @@ fn step_arena_bot(
                     } else if i_am_boss || is_combat {
                         if dist < nearest_rival_dist {
                             nearest_rival_dist = dist;
-                            // Slight curved strafe approach feels human & sets up flanking slashes!
                             let curve = if dist > 0.18 { 0.25 * brain.strafe_sign } else { 0.0 };
                             fx += (nx - ny * curve) * 2.2;
                             fy += (ny + nx * curve) * 2.2;
                             urgency = urgency.max(0.92);
                         }
-                        if dist < 0.17 {
+                        if dist < 0.28 {
                             want_dash = true;
                         }
                     } else if dist < 0.11 {
@@ -415,28 +491,82 @@ fn step_arena_bot(
                         fy -= ny * 0.6;
                     }
                 } else {
-                    let is_gold_or_cyan = (e.rgb.0 > 0.80 && e.rgb.1 > 0.65 && e.rgb.2 < 0.35)
-                        || (e.rgb.2 > 0.72 && e.rgb.1 > 0.55);
-                    let is_hazard = (e.rgb.0 > 0.65 && e.rgb.1 < 0.42 && e.rgb.2 < 0.38)
-                        || (e.rgb.0 > 0.40 && e.rgb.1 > 0.25 && e.rgb.2 < 0.28 && e.radius >= 0.04)
-                        || (e.rgb.0 < 0.25 && e.rgb.1 < 0.25 && e.rgb.2 < 0.25);
+                    // Non-player entity: labeled objectives (BUOY, LEAK!, KRAKEN, BOSS, GEM, BALL, NEXT, CORE) vs hazards!
+                    let is_labeled_target = e.label.as_deref().is_some_and(|l| {
+                        l.contains("BUOY")
+                            || l.contains("LEAK")
+                            || l.contains("KRAKEN")
+                            || l.contains("BOSS")
+                            || l.contains("GEM")
+                            || l.contains("CORE")
+                            || l.contains("NEXT")
+                            || l.contains("GATE")
+                            || l.contains("BALL")
+                            || l.contains("PUCK")
+                            || l.contains("TARGET")
+                            || l.contains("CROWN")
+                            || l.contains("HILL")
+                            || l == "*"
+                            || l.contains('+')
+                    });
+                    let is_collectible_or_ball = is_labeled_target
+                        || kind == MicrogameKind::MagneticPolarity
+                        || (e.rgb.0 > 0.78 && e.rgb.1 > 0.62 && e.rgb.2 < 0.40) // gold coins/stars/balls
+                        || (e.rgb.2 > 0.72 && e.rgb.1 > 0.55) // cyan gems/cells/leaks
+                        || (e.rgb.0 > 0.85 && e.rgb.1 > 0.85 && e.rgb.2 > 0.85 && e.radius >= 0.02); // soccer/hockey/volleyball
+                    let is_hazard = !is_collectible_or_ball
+                        && ((e.rgb.0 > 0.65 && e.rgb.1 < 0.42 && e.rgb.2 < 0.38)
+                            || (e.rgb.0 > 0.40 && e.rgb.1 > 0.25 && e.rgb.1 < 0.55 && e.rgb.2 < 0.28 && e.radius >= 0.04)
+                            || (e.rgb.0 < 0.25 && e.rgb.1 < 0.25 && e.rgb.2 < 0.25 && e.radius >= 0.04)
+                            || (kind == MicrogameKind::VortexWhirlpool && e.rgb.2 > 0.35 && e.radius >= 0.06));
 
                     if is_hazard && dist < (e.radius + 0.24) {
                         let w = ((e.radius + 0.24 - dist) / 0.24).clamp(0.2, 3.5) * 3.4;
-                        // Tangential sidestep around oncoming hazards (far more organic than backing straight up!)
                         fx += (-nx - ny * brain.strafe_sign * 0.42) * w;
                         fy += (-ny + nx * brain.strafe_sign * 0.42) * w;
                         urgency = 1.0;
                         if dist < e.radius + 0.095 {
                             want_dash = true;
                         }
-                    } else if is_gold_or_cyan && !is_hazard {
-                        let w = (1.8 / (dist + 0.15)).clamp(0.6, 3.5);
+                    } else if is_collectible_or_ball {
+                        let w = (2.4 / (dist + 0.14)).clamp(0.9, 4.2);
                         fx += nx * w;
                         fy += ny * w;
-                        urgency = urgency.max(0.88);
+                        urgency = urgency.max(0.92);
+                        if dist < 0.16 || is_labeled_target {
+                            want_dash = true;
+                        }
                     }
                 }
+            }
+
+            // For TreasureDig / MeteorShield / Co-op boss / MagneticPolarity / sports-kick games, fire action periodically
+            if matches!(
+                kind,
+                MicrogameKind::TreasureDig
+                    | MicrogameKind::BossRaid
+                    | MicrogameKind::KrakenAttack
+                    | MicrogameKind::MeteorShield
+                    | MicrogameKind::PirateBroadsides
+                    | MicrogameKind::VolleyballGravity
+                    | MicrogameKind::GhostMansion
+                    | MicrogameKind::MagneticPolarity
+                    | MicrogameKind::GoalRush
+                    | MicrogameKind::AirHockey
+                    | MicrogameKind::TugOfWar
+            ) {
+                want_dash = true;
+            }
+            // For DriftCircuit, orbit clockwise around the infield center!
+            if kind == MicrogameKind::DriftCircuit {
+                let cx = me.x - 0.5;
+                let cy = me.y - 0.5;
+                let r = (cx * cx + cy * cy).sqrt().max(0.05);
+                // Clockwise tangent (-cy, cx) + radial pull toward r = 0.34
+                let radial_err = 0.34 - r;
+                fx = (-cy / r) * 3.0 + (cx / r) * radial_err * 6.0;
+                fy = (cx / r) * 3.0 + (cy / r) * radial_err * 6.0;
+                urgency = 1.0;
             }
 
             // Smooth organic wander when cruising with no urgent target
@@ -653,6 +783,46 @@ fn step_hold_bot(
 ) -> Option<Value> {
     let mut rng = rand::rng();
 
+    // Button Mash (hold mode): rapid down taps scaled by skill!
+    if kind == MicrogameKind::ButtonMash {
+        brain.mash_accum += dt * skill.mash_hz();
+        if brain.mash_accum >= 1.0 {
+            brain.mash_accum -= 1.0;
+            return Some(json!({ "down": true }));
+        }
+        return None;
+    }
+
+    // Quick Draw (hold mode): wait for FIRE! then tap down after skill reaction delay.
+    if let BotHint::QuickDraw { ready } = hint {
+        if brain.qd_done {
+            return None;
+        }
+        if !*ready {
+            let foul_rate = match skill {
+                BotSkill::Easy => 0.14,
+                BotSkill::Medium => 0.05,
+                BotSkill::Hard => 0.01,
+                BotSkill::Pro => 0.0,
+            };
+            if rng.random_bool((foul_rate * dt as f64).clamp(0.0, 0.5)) {
+                brain.qd_done = true;
+                return Some(json!({ "down": true }));
+            }
+            return None;
+        }
+        let delay = brain.qd_delay.get_or_insert_with(|| {
+            let (lo, hi) = skill.reaction_range();
+            rng.random_range(lo..=hi)
+        });
+        *delay -= dt;
+        if *delay <= 0.0 {
+            brain.qd_done = true;
+            return Some(json!({ "down": true }));
+        }
+        return None;
+    }
+
     // Blind Timer: hold from start and release at `target ± jitter`.
     if kind == MicrogameKind::BlindTimer {
         if let BotHint::Hold {
@@ -739,7 +909,7 @@ fn step_shake_bot(brain: &mut BotBrain, dt: f32, skill: BotSkill) -> Option<Valu
             BotSkill::Hard => 0.96,
             BotSkill::Pro => 1.18,
         };
-        return Some(json!({ "energy": energy }));
+        return Some(json!({ "shake": energy }));
     }
     None
 }
@@ -838,7 +1008,7 @@ fn step_draw_bot(brain: &mut BotBrain, dt: f32, rgb: (f32, f32, f32)) -> Option<
     }
     brain.submitted_draw = true;
     let data_url = make_tiny_bot_png_data_url(rgb);
-    Some(json!({ "image": data_url }))
+    Some(json!({ "drawing": data_url }))
 }
 
 /// Builds a tiny valid 8x8 colored geometric doodle PNG (pure Rust, zero extra crates)

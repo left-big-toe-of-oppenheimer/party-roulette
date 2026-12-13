@@ -296,11 +296,11 @@ impl Microgame for BombPass {
         self.runners
             .iter()
             .map(|r| {
-                let mut pts = (r.survived_secs * 4.0).round() as i32 + (r.passes as i32) * 20;
+                let mut pts = (r.survived_secs * 4.0).round() as i32 + ((r.passes as i32) * 15).min(80);
                 if r.alive {
                     pts += 100;
                 }
-                (r.id.clone(), pts)
+                (r.id.clone(), pts.min(240))
             })
             .collect()
     }

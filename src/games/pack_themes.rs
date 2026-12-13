@@ -584,8 +584,8 @@ impl Microgame for MeteorShield {
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
         self.defenders.clear();
         self.rocks.clear();
-        self.core_hp = 5;
-        self.spawn_t = 0.7;
+        self.core_hp = 8;
+        self.spawn_t = 0.85;
         self.linger = None;
         let n = players.len().max(1);
         for (i, p) in players.iter().enumerate() {
@@ -634,15 +634,15 @@ impl Microgame for MeteorShield {
         }
         self.spawn_t -= dt;
         if self.spawn_t <= 0.0 {
-            self.spawn_t = 0.65;
+            self.spawn_t = 0.88;
             let a = rand::rng().random_range(0.0..std::f32::consts::TAU);
             let x = 0.5 + a.cos() * 0.52;
             let y = 0.5 + a.sin() * 0.52;
             self.rocks.push(Rock {
                 x,
                 y,
-                vx: -a.cos() * 0.26,
-                vy: -a.sin() * 0.26,
+                vx: -a.cos() * 0.21,
+                vy: -a.sin() * 0.21,
             });
         }
         for d in &mut self.defenders {

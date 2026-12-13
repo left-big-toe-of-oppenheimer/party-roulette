@@ -259,7 +259,13 @@ impl Microgame for GoalRush {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.strikers
             .iter()
-            .map(|s| (s.id.clone(), (s.goals as i32) * 80))
+            .map(|s| {
+                let mut pts = (s.goals as i32) * 80;
+                if self.last_touch.as_ref().is_some_and(|(id, _)| *id == s.id) {
+                    pts += 20;
+                }
+                (s.id.clone(), pts.min(240))
+            })
             .collect()
     }
 

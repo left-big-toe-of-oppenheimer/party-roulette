@@ -304,8 +304,8 @@ impl Microgame for ConveyorSort {
             for c in &mut self.crates {
                 let dx = c.x - s.x;
                 let dy = c.y - s.y;
-                if dx * dx + dy * dy <= 0.065_f32.powi(2) {
-                    let push = if dx >= 0.0 { 0.55 } else { -0.55 };
+                if dx * dx + dy * dy <= 0.068_f32.powi(2) {
+                    let push = if dx >= 0.0 { 0.68 } else { -0.68 };
                     c.vx = push + s.ix * 0.35;
                     c.owner = Some(s.id.clone());
                 }
@@ -313,9 +313,9 @@ impl Microgame for ConveyorSort {
         }
         let mut awards = Vec::new();
         for c in &mut self.crates {
-            c.y += 0.18 * dt;
+            c.y += 0.16 * dt;
             c.x += c.vx * dt;
-            c.vx *= (-2.5 * dt).exp();
+            c.vx *= (-1.1 * dt).exp();
             if c.x <= 0.12 {
                 if c.is_gold
                     && let Some(owner) = c.owner.clone()
@@ -425,6 +425,7 @@ const HERBS: [&str; 4] = ["FIRE ROOT", "ICE MINT", "STAR MOSS", "MOON BERRY"];
 
 pub struct PotionBrewing {
     recipe: Vec<usize>,
+    showing: f32,
     prog: HashMap<PlayerId, (usize, i32, bool)>, // (step, pts, exploded)
 }
 
@@ -432,6 +433,7 @@ impl PotionBrewing {
     pub fn new() -> Self {
         Self {
             recipe: Vec::new(),
+            showing: 2.8,
             prog: HashMap::new(),
         }
     }
@@ -464,16 +466,17 @@ impl Microgame for PotionBrewing {
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
         let mut rng = rand::rng();
         self.recipe = (0..6).map(|_| rng.random_range(0..4)).collect();
+        self.showing = 2.8;
         self.prog.clear();
         for p in players {
             self.prog.insert(p.id.clone(), (0, 0, false));
         }
-        outbox.broadcast(ServerMsg::buttons(
-            "Add the 6 herbs in EXACT TV recipe order!",
-            Self::herb_choices(),
-        ));
+        outbox.broadcast(ServerMsg::wait("Study the 6-herb potion recipe on TV!"));
     }
     fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, _outbox: &mut Outbox) {
+        if self.showing > 0.0 {
+            return;
+        }
         let Some(c) = json.get("choice").and_then(|v| v.as_u64()) else {
             return;
         };
@@ -488,7 +491,17 @@ impl Microgame for PotionBrewing {
             entry.2 = true;
         }
     }
-    fn update(&mut self, _dt: f32, _outbox: &mut Outbox) -> bool {
+    fn update(&mut self, dt: f32, outbox: &mut Outbox) -> bool {
+        if self.showing > 0.0 {
+            self.showing -= dt;
+            if self.showing <= 0.0 {
+                outbox.broadcast(ServerMsg::buttons(
+                    "Add the 6 herbs in EXACT TV recipe order!",
+                    Self::herb_choices(),
+                ));
+            }
+            return false;
+        }
         !self.prog.is_empty()
             && self
                 .prog
@@ -500,7 +513,7 @@ impl Microgame for PotionBrewing {
     }
     fn bot_hint(&self) -> BotHint {
         BotHint::Sequence {
-            active: true,
+            active: self.showing <= 0.0,
             steps: self.recipe.clone(),
         }
     }
@@ -657,7 +670,7 @@ impl Microgame for ReactorMeltdown {
         }
         let mut rng = rand::rng();
         for h in &mut self.heat {
-            *h = (*h + rng.random_range(4.0..=9.5) * dt).min(100.0);
+            *h = (*h + rng.random_range(2.2..=4.8) * dt).min(100.0);
         }
         for t in &mut self.techs {
             t.x = (t.x + t.ix * 0.42 * dt).clamp(0.06, 0.94);

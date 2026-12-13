@@ -235,7 +235,7 @@ impl Microgame for KingHill {
             y: self.zone_y,
             radius: ZONE_RADIUS,
             rgb: (0.42, 0.34, 0.08),
-            label: None,
+            label: Some("HILL".to_string()),
             is_circle: true,
             border_rgb: Some((0.98, 0.84, 0.14)),
         });

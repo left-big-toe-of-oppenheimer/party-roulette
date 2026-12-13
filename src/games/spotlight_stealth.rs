@@ -287,11 +287,11 @@ impl Microgame for SpotlightStealth {
         self.burglars
             .iter()
             .map(|b| {
-                let mut pts = (b.survived_secs * 3.0).round() as i32 + (b.gems as i32) * 40;
+                let mut pts = (b.survived_secs * 3.0).round() as i32 + (b.gems as i32) * 35;
                 if b.alive {
                     pts += 60;
                 }
-                (b.id.clone(), pts)
+                (b.id.clone(), pts.min(240))
             })
             .collect()
     }

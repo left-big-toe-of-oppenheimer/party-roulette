@@ -944,10 +944,14 @@ impl Microgame for MagneticPolarity {
                 let r2 = dx * dx + dy * dy + 0.012;
                 let r = r2.sqrt();
                 // Same pole repels (+), opposite attracts (-).
-                let f = (p.pole * orb.pole) * 0.045 / r2;
+                let repel = p.pole * orb.pole;
+                let f = repel * 0.11 / r2;
                 ax += (dx / r) * f;
                 ay += (dy / r) * f;
-                if r < 0.16 && (p.pole * orb.pole) > 0.0 {
+                // Only claim ownership when actively slinging (repelling) or catching a slow orb,
+                // so an incoming enemy projectile doesn't transfer ownership to its target before impact!
+                let cur_spd = (orb.vx * orb.vx + orb.vy * orb.vy).sqrt();
+                if r < 0.24 && (repel > 0.0 || (cur_spd < 0.18 && orb.owner.is_none())) {
                     orb.owner = Some(p.id.clone());
                 }
             }
@@ -968,7 +972,7 @@ impl Microgame for MagneticPolarity {
                 orb.vy = -orb.vy * 0.85;
                 orb.y = orb.y.clamp(0.04, 0.96);
             }
-            if spd > 0.28 {
+            if spd > 0.15 {
                 for p in &mut self.players {
                     if p.shield > 0.0 || orb.owner.as_deref() == Some(p.id.as_str()) {
                         continue;
@@ -1180,8 +1184,8 @@ impl Microgame for VortexWhirlpool {
             return *l <= 0.0;
         }
         self.elapsed += dt;
-        let ramp = 1.0 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.85;
-        let eye_r = 0.075 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.045;
+        let ramp = 1.0 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.75;
+        let eye_r = 0.056 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.038;
 
         // Swirl floating chests gently around the vortex
         for c in &mut self.chests {
@@ -1208,8 +1212,8 @@ impl Microgame for VortexWhirlpool {
             let rx = dx / dist;
             let ry = dy / dist;
             // Rankine vortex: tangential swirl + inward radial suction
-            let swirl = (0.16 * ramp) / (dist + 0.15);
-            let suction = (0.085 * ramp) / (dist + 0.18);
+            let swirl = (0.13 * ramp) / (dist + 0.16);
+            let suction = (0.052 * ramp) / (dist + 0.20);
             let tx = -ry;
             let ty = rx;
             let spd = if s.surge > 0.0 { 0.56 } else { 0.34 };
@@ -1248,7 +1252,7 @@ impl Microgame for VortexWhirlpool {
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
-        let eye_r = 0.075 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.045;
+        let eye_r = 0.056 + (self.elapsed / 18.0).clamp(0.0, 1.0) * 0.038;
         let mut entities = vec![
             ArenaEntity {
                 x: 0.5,
