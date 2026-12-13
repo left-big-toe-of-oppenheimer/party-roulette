@@ -165,9 +165,9 @@ impl Microgame for ColorLiar {
         self.total_pts.entry(id.clone()).or_insert(0);
         if choice == self.ink_idx {
             let ms = (self.prompt_elapsed * 1000.0).round() as u32;
-            let pts = (100.0 - self.prompt_elapsed * 20.0)
+            let pts = (45.0 - self.prompt_elapsed * 9.0)
                 .round()
-                .clamp(30.0, 100.0) as i32;
+                .clamp(15.0, 45.0) as i32;
             *self.total_pts.entry(id.clone()).or_insert(0) += pts;
             *self.correct_count.entry(id.clone()).or_insert(0) += 1;
             self.fastest_ms

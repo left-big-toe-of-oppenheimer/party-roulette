@@ -246,18 +246,18 @@ impl Microgame for DrawVote {
         for p in &self.players {
             pts.insert(p.id.clone(), 0);
         }
-        // Submitting a drawing earns +20 participation points.
+        // Submitting a drawing earns +30 participation points.
         for (artist, _) in &self.drawings {
-            *pts.entry(artist.clone()).or_insert(0) += 20;
+            *pts.entry(artist.clone()).or_insert(0) += 30;
         }
-        // Winning artist(s) get +80 points.
+        // Winning artist(s) get +120 points.
         for w in &winners {
-            *pts.entry(w.clone()).or_insert(0) += 80;
+            *pts.entry(w.clone()).or_insert(0) += 120;
         }
-        // Voters who picked a winner get +40 points.
+        // Voters who picked a winner get +50 points.
         for (voter, target) in &self.votes {
             if winners.contains(target) {
-                *pts.entry(voter.clone()).or_insert(0) += 40;
+                *pts.entry(voter.clone()).or_insert(0) += 50;
             }
         }
         pts.into_iter().collect()
@@ -469,8 +469,8 @@ mod tests {
         assert!(matches!(game.phase, Phase::Revealing { .. }));
 
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        // Tie: both got 1 vote -> 20 submit + 80 winner + 40 voted-for-winner = 140
-        assert_eq!(scores["p1"], 140);
-        assert_eq!(scores["p2"], 140);
+        // Tie: both got 1 vote -> 30 submit + 120 winner + 50 voted-for-winner = 200
+        assert_eq!(scores["p1"], 200);
+        assert_eq!(scores["p2"], 200);
     }
 }

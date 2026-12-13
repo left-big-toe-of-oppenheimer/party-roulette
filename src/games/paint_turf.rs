@@ -177,9 +177,9 @@ impl Microgame for PaintTurf {
             .enumerate()
             .map(|(i, p)| {
                 let count = self.tile_count(i);
-                let mut pts = (count as i32) * 10;
+                let mut pts = (count as i32) * 6;
                 if max_tiles > 0 && count == max_tiles {
-                    pts += 50;
+                    pts += 40;
                 }
                 (p.id.clone(), pts)
             })
@@ -274,6 +274,6 @@ mod tests {
 
         assert_eq!(game.tile_count(0), 9);
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        assert_eq!(scores["p1"], 140); // 9*10 + 50 leader bonus
+        assert_eq!(scores["p1"], 94); // 9*6 + 40 leader bonus
     }
 }

@@ -800,7 +800,11 @@ pub fn update_playing_ui(
         t.0 = view.subtext.clone();
     }
     for mut t in &mut timer_q {
-        t.0 = format!("{:.1}s", rounds.phase_timer.max(0.0));
+        if let Some(tag) = rounds.current_modifier.short_tag() {
+            t.0 = format!("[{tag}]  {:.1}s", rounds.phase_timer.max(0.0));
+        } else {
+            t.0 = format!("{:.1}s", rounds.phase_timer.max(0.0));
+        }
     }
 
     if let Some(spot) = &view.spotlight {

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use rand::RngExt;
-use rand::seq::SliceRandom;
+use rand::seq::{IndexedRandom, SliceRandom};
 
-use crate::games::{Microgame, MicrogameKind, PlayerStatDelta};
+use crate::games::{GameCategory, Microgame, MicrogameKind, PlayerStatDelta};
 use crate::net::{Outgoing, PlayerId, ServerMsg};
 
 pub const INTRO_SECS: f32 = 7.0;
@@ -18,25 +18,109 @@ pub const DEFAULT_ROUNDS: usize = 6;
 pub enum ChaosModifier {
     #[default]
     None,
+    // --- Scoring & Stakes Variants ---
     DoublePoints,
     ReversedResults,
     ComebackBonus,
+    WinnerTakesAll,
+    LeaderBounty,
+    RobinHood,
+    // --- Gameplay / Physics / Input Variants ---
+    TurboMode,
+    SlowMoMode,
+    MirrorControls,
+    BlitzRound,
 }
 
 impl ChaosModifier {
-    pub fn roll(round_index: usize) -> Self {
-        // Keep round 1 normal so everyone warms up; 70% chaos on rounds 2+.
+    /// Rolls a context-aware Chaos mini-variant for `kind` on rounds 2+.
+    pub fn roll(round_index: usize, kind: MicrogameKind) -> Self {
+        // Keep round 1 normal so everyone warms up; 75% chance of a mini-variant on rounds 2+.
         if round_index <= 1 {
             return Self::None;
         }
         let mut rng = rand::rng();
-        if !rng.random_bool(0.70) {
+        if !rng.random_bool(0.75) {
             return Self::None;
         }
-        match rng.random_range(0..3) {
-            0 => Self::DoublePoints,
-            1 => Self::ReversedResults,
-            _ => Self::ComebackBonus,
+
+        let mut pool = vec![
+            Self::DoublePoints,
+            Self::ReversedResults,
+            Self::ComebackBonus,
+            Self::WinnerTakesAll,
+            Self::LeaderBounty,
+            Self::RobinHood,
+        ];
+        match kind.category() {
+            GameCategory::ActionArena
+            | GameCategory::SurvivalDodge
+            | GameCategory::SportsTerritory => {
+                pool.push(Self::TurboMode);
+                pool.push(Self::SlowMoMode);
+                pool.push(Self::MirrorControls);
+                pool.push(Self::BlitzRound);
+            }
+            GameCategory::ReflexTiming => {
+                pool.push(Self::TurboMode);
+                pool.push(Self::SlowMoMode);
+                pool.push(Self::BlitzRound);
+            }
+            GameCategory::BrainTrivia | GameCategory::SocialCreative => {}
+        }
+
+        pool.choose(&mut rng).copied().unwrap_or(Self::None)
+    }
+
+    /// Simulation speed multiplier applied to `game.update(dt * time_scale)`.
+    pub fn time_scale(self) -> f32 {
+        match self {
+            Self::TurboMode => 1.45,
+            Self::SlowMoMode => 0.68,
+            Self::BlitzRound => 1.20,
+            _ => 1.0,
+        }
+    }
+
+    /// Round duration multiplier applied to `phase_timer`.
+    pub fn duration_scale(self) -> f32 {
+        match self {
+            Self::BlitzRound => 0.60,
+            _ => 1.0,
+        }
+    }
+
+    /// Transforms incoming phone JSON payloads for input-altering variants (e.g. Mirror Controls).
+    pub fn transform_input(self, json: &serde_json::Value) -> serde_json::Value {
+        if self != Self::MirrorControls {
+            return json.clone();
+        }
+        let mut out = json.clone();
+        if let Some(obj) = out.as_object_mut() {
+            if let Some(dx) = obj.get("dx").and_then(|v| v.as_f64()) {
+                obj.insert("dx".into(), serde_json::Value::from(-dx));
+            }
+            if let Some(dy) = obj.get("dy").and_then(|v| v.as_f64()) {
+                obj.insert("dy".into(), serde_json::Value::from(-dy));
+            }
+        }
+        out
+    }
+
+    /// Compact HUD badge displayed beside the round timer during gameplay.
+    pub fn short_tag(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::DoublePoints => Some("2x POINTS"),
+            Self::ReversedResults => Some("OPPOSITE DAY"),
+            Self::ComebackBonus => Some("UNDERDOG +75"),
+            Self::WinnerTakesAll => Some("WINNER TAKES ALL"),
+            Self::LeaderBounty => Some("LEADER BOUNTY +70"),
+            Self::RobinHood => Some("ROBIN HOOD 1.5x"),
+            Self::TurboMode => Some("TURBO 1.45x"),
+            Self::SlowMoMode => Some("SLOW-MO 0.68x"),
+            Self::MirrorControls => Some("MIRROR STICK!"),
+            Self::BlitzRound => Some("BLITZ 1.5x"),
         }
     }
 
@@ -52,6 +136,34 @@ impl ChaosModifier {
                 "CHAOS: UNDERDOG BOOST!",
                 "Last-place player(s) get +75 bonus points!",
             )),
+            Self::WinnerTakesAll => Some((
+                "CHAOS: WINNER TAKES ALL!",
+                "Only #1 keeps their points (+80 jackpot) — everyone else gets 0!",
+            )),
+            Self::LeaderBounty => Some((
+                "CHAOS: LEADER BOUNTY!",
+                "Outscore the current match leader to claim +70 bounty points!",
+            )),
+            Self::RobinHood => Some((
+                "CHAOS: ROBIN HOOD!",
+                "Bottom half of the leaderboard earns 1.5x points this round!",
+            )),
+            Self::TurboMode => Some((
+                "VARIANT: TURBO 1.45x!",
+                "Everything runs 45% faster — hold on tight!",
+            )),
+            Self::SlowMoMode => Some((
+                "VARIANT: MATRIX SLOW-MO!",
+                "Bullet-time physics at 0.68x speed — surgical precision!",
+            )),
+            Self::MirrorControls => Some((
+                "VARIANT: MIRROR WORLD!",
+                "Your thumbstick is INVERTED (left=right, up=down)!",
+            )),
+            Self::BlitzRound => Some((
+                "VARIANT: BLITZ ROUND!",
+                "60% timer, 1.2x speed, and 1.5x points — pure sprint!",
+            )),
         }
     }
 }
@@ -63,10 +175,17 @@ pub fn apply_chaos_modifier(
     players: &[Player],
 ) -> Vec<(PlayerId, i32)> {
     match modifier {
-        ChaosModifier::None => raw_scores.to_vec(),
+        ChaosModifier::None
+        | ChaosModifier::TurboMode
+        | ChaosModifier::SlowMoMode
+        | ChaosModifier::MirrorControls => raw_scores.to_vec(),
         ChaosModifier::DoublePoints => raw_scores
             .iter()
             .map(|(id, pts)| (id.clone(), pts * 2))
+            .collect(),
+        ChaosModifier::BlitzRound => raw_scores
+            .iter()
+            .map(|(id, pts)| (id.clone(), ((*pts as f32) * 1.5).round() as i32))
             .collect(),
         ChaosModifier::ReversedResults => {
             if raw_scores.len() <= 1 {
@@ -95,6 +214,71 @@ pub fn apply_chaos_modifier(
                 }
             }
             out
+        }
+        ChaosModifier::WinnerTakesAll => {
+            let max_pts = raw_scores.iter().map(|(_, pts)| *pts).max().unwrap_or(0);
+            if max_pts <= 0 {
+                return raw_scores.to_vec();
+            }
+            raw_scores
+                .iter()
+                .map(|(id, pts)| {
+                    if *pts == max_pts {
+                        (id.clone(), pts + 80)
+                    } else {
+                        (id.clone(), 0)
+                    }
+                })
+                .collect()
+        }
+        ChaosModifier::LeaderBounty => {
+            let max_total = players.iter().map(|p| p.total_score).max();
+            let leader_ids: Vec<&str> = match max_total {
+                Some(mt) => players
+                    .iter()
+                    .filter(|p| p.total_score == mt)
+                    .map(|p| p.id.as_str())
+                    .collect(),
+                None => Vec::new(),
+            };
+            let leader_round_score = raw_scores
+                .iter()
+                .filter(|(id, _)| leader_ids.contains(&id.as_str()))
+                .map(|(_, pts)| *pts)
+                .max()
+                .unwrap_or(0);
+            raw_scores
+                .iter()
+                .map(|(id, pts)| {
+                    let is_leader = leader_ids.contains(&id.as_str());
+                    if !is_leader && *pts > leader_round_score {
+                        (id.clone(), pts + 70)
+                    } else {
+                        (id.clone(), *pts)
+                    }
+                })
+                .collect()
+        }
+        ChaosModifier::RobinHood => {
+            if players.len() <= 1 {
+                return raw_scores.to_vec();
+            }
+            let mut totals: Vec<i32> = players.iter().map(|p| p.total_score).collect();
+            totals.sort_unstable();
+            let median = totals[totals.len() / 2];
+            raw_scores
+                .iter()
+                .map(|(id, pts)| {
+                    let is_underdog = players
+                        .iter()
+                        .any(|p| p.id == *id && p.total_score < median);
+                    if is_underdog {
+                        (id.clone(), ((*pts as f32) * 1.5).round() as i32)
+                    } else {
+                        (id.clone(), *pts)
+                    }
+                })
+                .collect()
         }
     }
 }
@@ -596,7 +780,7 @@ impl RoundManager {
         self.round_index += 1;
         self.current_kind = Some(kind);
         self.current_modifier = if self.chaos_enabled {
-            ChaosModifier::roll(self.round_index)
+            ChaosModifier::roll(self.round_index, kind)
         } else {
             ChaosModifier::None
         };
@@ -715,5 +899,40 @@ mod tests {
                 .collect();
         assert_eq!(comeback["p1"], 80);
         assert_eq!(comeback["p2"], 85); // last place got +75
+
+        let wta: HashMap<_, _> =
+            apply_chaos_modifier(ChaosModifier::WinnerTakesAll, &raw, &players.list)
+                .into_iter()
+                .collect();
+        assert_eq!(wta["p1"], 160); // 80 + 80 jackpot
+        assert_eq!(wta["p2"], 0);
+
+        let raw_upset = vec![("p1".into(), 40), ("p2".into(), 90)];
+        let bounty: HashMap<_, _> =
+            apply_chaos_modifier(ChaosModifier::LeaderBounty, &raw_upset, &players.list)
+                .into_iter()
+                .collect();
+        assert_eq!(bounty["p1"], 40);
+        assert_eq!(bounty["p2"], 160); // beat leader p1 -> +70 bounty
+
+        let robin: HashMap<_, _> =
+            apply_chaos_modifier(ChaosModifier::RobinHood, &raw, &players.list)
+                .into_iter()
+                .collect();
+        assert_eq!(robin["p1"], 80);
+        assert_eq!(robin["p2"], 15); // 10 * 1.5
+
+        let blitz: HashMap<_, _> =
+            apply_chaos_modifier(ChaosModifier::BlitzRound, &raw, &players.list)
+                .into_iter()
+                .collect();
+        assert_eq!(blitz["p1"], 120);
+        assert_eq!(blitz["p2"], 15);
+
+        let mirrored = ChaosModifier::MirrorControls
+            .transform_input(&serde_json::json!({"dx": 0.75, "dy": -0.5, "dash": true}));
+        assert_eq!(mirrored["dx"].as_f64(), Some(-0.75));
+        assert_eq!(mirrored["dy"].as_f64(), Some(0.5));
+        assert_eq!(mirrored["dash"].as_bool(), Some(true));
     }
 }

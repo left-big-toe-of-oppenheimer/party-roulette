@@ -62,9 +62,9 @@ impl UniqueBid {
 
         for (id, &choice) in &self.picks {
             let gain = if Some(choice) == lowest_unique {
-                80
+                60
             } else if choice < 4 && counts[choice] == 1 {
-                30
+                25
             } else {
                 0
             };
@@ -192,15 +192,15 @@ impl Microgame for UniqueBid {
             }
         };
 
-        let max_possible = (TOTAL_TURNS as f32) * 80.0;
+        let max_possible = (TOTAL_TURNS as f32) * 60.0;
         let entries = players
             .iter()
             .map(|p| {
                 let pts = self.total_pts.get(&p.id).copied().unwrap_or(0);
                 let (status, active, cancelled) = if self.reveal_timer > 0.0 {
                     match (self.picks.get(&p.id), self.last_gain.get(&p.id).copied()) {
-                        (Some(&c), Some(g)) if g >= 80 => {
-                            (format!("Picked {}  — WINNER (+80)!", c + 1), true, false)
+                        (Some(&c), Some(g)) if g >= 60 => {
+                            (format!("Picked {}  — WINNER (+60)!", c + 1), true, false)
                         }
                         (Some(&c), Some(g)) if g > 0 => {
                             (format!("Picked {}  — UNIQUE (+{g})", c + 1), true, false)
@@ -283,6 +283,6 @@ mod tests {
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
         assert_eq!(scores["p1"], 0);
         assert_eq!(scores["p2"], 0);
-        assert_eq!(scores["p3"], 80);
+        assert_eq!(scores["p3"], 60);
     }
 }

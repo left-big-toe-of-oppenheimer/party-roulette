@@ -219,6 +219,7 @@ fn drain_net_events(
     channels: Res<NetChannels>,
     state: Res<State<GameState>>,
     pause: Res<PauseState>,
+    rounds: Res<RoundManager>,
     mut players: ResMut<Players>,
     mut outbox: ResMut<Outbox>,
     mut active: ResMut<ActiveGame>,
@@ -256,7 +257,8 @@ fn drain_net_events(
                     && *state.get() == GameState::Playing
                     && let Some(game) = active.game.as_mut()
                 {
-                    game.on_input(&id, &json, &mut outbox);
+                    let transformed = rounds.current_modifier.transform_input(&json);
+                    game.on_input(&id, &transformed, &mut outbox);
                 }
             }
         }
@@ -377,7 +379,7 @@ fn on_enter_playing(
         game.name(),
         game.phone_mode()
     );
-    rounds.phase_timer = game.duration_secs();
+    rounds.phase_timer = (game.duration_secs() * rounds.current_modifier.duration_scale()).max(6.0);
     let snapshots = players.snapshots();
     game.on_enter(&snapshots, &mut outbox);
     active.game = Some(game);
@@ -395,11 +397,12 @@ fn tick_playing(
         return;
     }
     let dt = time.delta_secs();
+    let sim_dt = dt * rounds.current_modifier.time_scale();
     rounds.phase_timer -= dt;
     let finished_early = active
         .game
         .as_mut()
-        .map(|g| g.update(dt, &mut outbox))
+        .map(|g| g.update(sim_dt, &mut outbox))
         .unwrap_or(true);
 
     if finished_early || rounds.phase_timer <= 0.0 {

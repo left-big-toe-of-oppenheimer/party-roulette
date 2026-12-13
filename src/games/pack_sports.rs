@@ -131,9 +131,9 @@ impl HotZones {
     fn roll_zones(&mut self) {
         let mut rng = rand::rng();
         let specs: [(f32, (f32, f32, f32), &str); 3] = [
-            (10.0, (0.20, 0.45, 0.72), "+10"),
-            (20.0, (0.18, 0.56, 0.34), "+20"),
-            (40.0, (0.76, 0.58, 0.10), "+40"),
+            (5.0, (0.20, 0.45, 0.72), "+5"),
+            (10.0, (0.18, 0.56, 0.34), "+10"),
+            (15.0, (0.76, 0.58, 0.10), "+15"),
         ];
         self.zones = specs
             .iter()
@@ -791,7 +791,7 @@ impl Microgame for BountyHunter {
         }
         self.steal_cd = (self.steal_cd - dt).max(0.0);
         step_racers(&mut self.players, dt, 0.35);
-        self.players[self.target_idx].pts += 22.0 * dt;
+        self.players[self.target_idx].pts += 10.0 * dt;
 
         if self.steal_cd <= 0.0 {
             let tx = self.players[self.target_idx].x;
@@ -804,7 +804,7 @@ impl Microgame for BountyHunter {
                     <= 0.078_f32.powi(2)
                 {
                     self.target_idx = j;
-                    self.players[j].pts += 50.0;
+                    self.players[j].pts += 35.0;
                     self.steal_cd = 0.85;
                     break;
                 }
@@ -897,11 +897,11 @@ impl BalloonPop {
         let mut rng = rand::rng();
         let roll = rng.random_range(0..10);
         let pts = if roll < 2 {
-            50
+            25
         } else if roll < 4 {
-            -20
+            -10
         } else {
-            20
+            10
         };
         Balloon {
             x: rng.random_range(0.10..=0.90),
@@ -933,7 +933,7 @@ impl Microgame for BalloonPop {
         self.players = spawn_racers(players, 0.28);
         self.balloons = (0..8).map(|_| Self::random_balloon()).collect();
         outbox.broadcast(ServerMsg::pad(
-            "Pop cyan (+20) & gold (+50) balloons — avoid RED (-20)!",
+            "Pop cyan (+10) & gold (+25) balloons — avoid RED (-10)!",
             "POP!",
         ));
     }

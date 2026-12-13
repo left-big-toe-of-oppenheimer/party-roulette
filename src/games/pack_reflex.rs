@@ -118,9 +118,9 @@ impl Microgame for QuickDraw {
             outbox.send_to(id.clone(), ServerMsg::wait("FOUL!\nYou fired too early!"));
         } else {
             let ms = (self.draw_elapsed * 1000.0).round() as u32;
-            let pts = (140.0 - self.draw_elapsed * 90.0)
+            let pts = (160.0 - self.draw_elapsed * 90.0)
                 .round()
-                .clamp(35.0, 140.0) as i32;
+                .clamp(40.0, 160.0) as i32;
             *st = DrawStatus::Shot { ms, pts };
             outbox.send_to(
                 id.clone(),
@@ -157,10 +157,21 @@ impl Microgame for QuickDraw {
         outbox.broadcast(ServerMsg::wait("Holster up! Check the TV."));
     }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
+        let best_ms = self
+            .status
+            .values()
+            .filter_map(|st| match *st {
+                DrawStatus::Shot { ms, .. } => Some(ms),
+                _ => None,
+            })
+            .min();
         self.status
             .iter()
             .map(|(id, st)| match *st {
-                DrawStatus::Shot { pts, .. } => (id.clone(), pts),
+                DrawStatus::Shot { ms, pts } => {
+                    let bonus = if best_ms == Some(ms) { 40 } else { 0 };
+                    (id.clone(), pts + bonus)
+                }
                 _ => (id.clone(), 0),
             })
             .collect()
@@ -439,7 +450,7 @@ impl Microgame for OddOneOut {
         };
         let (_, _, odd_idx) = ODD_SETS[self.deck[self.idx]];
         if c as usize == odd_idx {
-            let pts = (100.0 - self.elapsed * 18.0).round().clamp(30.0, 100.0) as i32;
+            let pts = (45.0 - self.elapsed * 8.0).round().clamp(15.0, 45.0) as i32;
             *self.total.entry(id.clone()).or_insert(0) += pts;
             self.answered.insert(id.clone(), Some(pts));
         } else {

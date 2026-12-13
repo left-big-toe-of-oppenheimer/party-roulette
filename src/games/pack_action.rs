@@ -1073,13 +1073,14 @@ struct JuggActor {
     dash_cd: f32,
     dash: f32,
     shield: f32,
-    pts: i32,
+    pts: f32,
 }
 
 pub struct MeteorTag {
     actors: Vec<JuggActor>,
     boss_idx: usize,
     swap_timer: f32,
+    swap_interval: f32,
 }
 
 impl MeteorTag {
@@ -1088,6 +1089,7 @@ impl MeteorTag {
             actors: Vec::new(),
             boss_idx: 0,
             swap_timer: 6.0,
+            swap_interval: 6.0,
         }
     }
 }
@@ -1111,8 +1113,9 @@ impl Microgame for MeteorTag {
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
         self.actors.clear();
         self.boss_idx = 0;
-        self.swap_timer = 6.0;
         let n = players.len().max(1);
+        self.swap_interval = (18.0 / n as f32).clamp(3.0, 6.0);
+        self.swap_timer = self.swap_interval;
         for (i, p) in players.iter().enumerate() {
             let a = (i as f32 / n as f32) * std::f32::consts::TAU;
             self.actors.push(JuggActor {
@@ -1126,7 +1129,7 @@ impl Microgame for MeteorTag {
                 dash_cd: 0.0,
                 dash: 0.0,
                 shield: 0.4,
-                pts: 0,
+                pts: 0.0,
             });
         }
         outbox.broadcast(ServerMsg::pad(
@@ -1159,13 +1162,16 @@ impl Microgame for MeteorTag {
         }
         self.swap_timer -= dt;
         if self.swap_timer <= 0.0 {
-            self.swap_timer = 6.0;
+            self.swap_timer = self.swap_interval;
             self.boss_idx = (self.boss_idx + 1) % self.actors.len();
         }
         for (i, a) in self.actors.iter_mut().enumerate() {
             a.dash = (a.dash - dt).max(0.0);
             a.dash_cd = (a.dash_cd - dt).max(0.0);
             a.shield = (a.shield - dt).max(0.0);
+            if i != self.boss_idx && a.shield <= 0.0 {
+                a.pts += 8.0 * dt;
+            }
             let base = if i == self.boss_idx { 0.35 } else { 0.33 };
             let mult = if a.dash > 0.0 { 1.6 } else { 1.0 };
             a.x = (a.x + a.ix * base * mult * dt).clamp(0.06, 0.94);
@@ -1185,14 +1191,17 @@ impl Microgame for MeteorTag {
                 squashed += 1;
             }
         }
-        self.actors[self.boss_idx].pts += squashed * 45;
+        self.actors[self.boss_idx].pts += (squashed as f32) * 35.0;
         false
     }
     fn on_exit(&mut self, outbox: &mut Outbox) {
         outbox.broadcast(ServerMsg::wait("Round over! Check the TV."));
     }
     fn scores(&self) -> Vec<(PlayerId, i32)> {
-        self.actors.iter().map(|a| (a.id.clone(), a.pts)).collect()
+        self.actors
+            .iter()
+            .map(|a| (a.id.clone(), a.pts.round() as i32))
+            .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
         let entities = self
@@ -1201,6 +1210,7 @@ impl Microgame for MeteorTag {
             .enumerate()
             .map(|(i, a)| {
                 let is_boss = i == self.boss_idx;
+                let pts_i = a.pts.round() as i32;
                 ArenaEntity {
                     x: a.x,
                     y: a.y,
@@ -1213,9 +1223,9 @@ impl Microgame for MeteorTag {
                         a.rgb
                     },
                     label: Some(if is_boss {
-                        format!("{} [BOSS {}]", a.name, a.pts)
+                        format!("{} [BOSS {}]", a.name, pts_i)
                     } else {
-                        format!("{} ({})", a.name, a.pts)
+                        format!("{} ({})", a.name, pts_i)
                     }),
                     is_circle: true,
                     border_rgb: Some(if is_boss {

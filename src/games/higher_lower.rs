@@ -59,22 +59,22 @@ impl HigherLower {
         vec![
             Choice {
                 id: "0".into(),
-                label: "HIGHER (+30)".into(),
+                label: "HIGHER (+25)".into(),
                 color: Some("#2ecc71".into()),
             },
             Choice {
                 id: "1".into(),
-                label: "LOWER (+30)".into(),
+                label: "LOWER (+25)".into(),
                 color: Some("#e74c3c".into()),
             },
             Choice {
                 id: "2".into(),
-                label: "BIG +20 (+65)".into(),
+                label: "BIG +20 (+50)".into(),
                 color: Some("#f39c12".into()),
             },
             Choice {
                 id: "3".into(),
-                label: "BIG -20 (+65)".into(),
+                label: "BIG -20 (+50)".into(),
                 color: Some("#9b59b6".into()),
             },
         ]
@@ -85,10 +85,10 @@ impl HigherLower {
         self.last_gain.clear();
         for (id, &pick) in &self.picks {
             let gain = match pick {
-                0 if diff > 0 => 30,
-                1 if diff < 0 => 30,
-                2 if diff >= 20 => 65,
-                3 if diff <= -20 => 65,
+                0 if diff > 0 => 25,
+                1 if diff < 0 => 25,
+                2 if diff >= 20 => 50,
+                3 if diff <= -20 => 50,
                 _ => 0,
             };
             self.last_gain.insert(id.clone(), gain);
@@ -223,7 +223,7 @@ impl Microgame for HigherLower {
             }
         };
 
-        let max_possible = (TOTAL_TURNS as f32) * 65.0;
+        let max_possible = (TOTAL_TURNS as f32) * 50.0;
         let entries = players
             .iter()
             .map(|p| {
@@ -296,12 +296,12 @@ mod tests {
         game.current_num = 30;
         game.next_num = 65; // +35!
 
-        game.on_input(&"p1".into(), &json!({"choice": 2}), &mut outbox); // BIG +20 -> +65
-        game.on_input(&"p2".into(), &json!({"choice": 0}), &mut outbox); // HIGHER -> +30
+        game.on_input(&"p1".into(), &json!({"choice": 2}), &mut outbox); // BIG +20 -> +50
+        game.on_input(&"p2".into(), &json!({"choice": 0}), &mut outbox); // HIGHER -> +25
         game.update(0.1, &mut outbox);
 
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        assert_eq!(scores["p1"], 65);
-        assert_eq!(scores["p2"], 30);
+        assert_eq!(scores["p1"], 50);
+        assert_eq!(scores["p2"], 25);
     }
 }

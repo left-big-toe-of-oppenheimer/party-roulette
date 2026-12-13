@@ -167,14 +167,14 @@ impl Microgame for MostLikely {
         for id in &self.valid_targets {
             pts.insert(id.clone(), 0);
         }
-        // Title winner(s) get +60 pts.
+        // Title winner(s) get +100 pts.
         for w in &winners {
-            *pts.entry(w.clone()).or_insert(0) += 60;
+            *pts.entry(w.clone()).or_insert(0) += 100;
         }
-        // Everyone who voted with the majority gets +50 pts.
+        // Everyone who voted with the majority gets +65 pts.
         for (voter, target) in &self.votes {
             if winners.contains(target) {
-                *pts.entry(voter.clone()).or_insert(0) += 50;
+                *pts.entry(voter.clone()).or_insert(0) += 65;
             }
         }
         pts.into_iter().collect()
@@ -349,8 +349,8 @@ mod tests {
         assert!(matches!(game.phase, Phase::Revealing { .. }));
 
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        assert_eq!(scores["p2"], 60); // crowned winner
-        assert_eq!(scores["p1"], 50); // voted for winner
-        assert_eq!(scores["p3"], 50); // voted for winner
+        assert_eq!(scores["p2"], 100); // crowned winner
+        assert_eq!(scores["p1"], 65); // voted for winner
+        assert_eq!(scores["p3"], 65); // voted for winner
     }
 }

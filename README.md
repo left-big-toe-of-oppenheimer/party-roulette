@@ -3,7 +3,8 @@
 A local multiplayer couch party game built in **Rust** with **Bevy 0.20.1** and an embedded **Axum** WebSocket server. One PC drives the TV (HDMI), and up to **12 friends** join instantly from their phone browsers over the same WiFi — **no phone app install required**.
 
 ## Highlights
-- **57 Built-In Microgames across 6 Categories** — Action Arena, Survival & Dodge, Sports & Territory, Reflex & Timing, Brain & Trivia, and Social & Creative.
+- **57 Built-In Microgames across 6 Categories** — Action Arena, Survival & Dodge, Sports & Territory, Reflex & Timing, Brain & Trivia, and Social & Creative — all score-balanced to a unified `160–240 pt` winner scale ([Score Audit](docs/SCORE_AUDIT.md)).
+- **10 Chaos & Mini-Variants** — Classic stakes (`Double Points`, `Opposite Day`, `Underdog Boost`), high-drama twists (`Winner Takes All`, `Leader Bounty`, `Robin Hood`), and live gameplay/physics/input variants (`Turbo 1.45x`, `Matrix Slow-Mo`, `Mirror World`, `Blitz Round`).
 - **Zero-Install Mobile Web Controller** (`assets/phone.html`) embedded directly into the binary with 7 adaptive modes: `hold`, `vote`, `buttons`, `draw` (multi-color touch canvas), `shake` (accelerometer + tap fallback), `pad` (multi-touch virtual thumbstick + action button), and `text` input — plus live floating reaction emotes.
 - **Commercial-Grade Reliability:**
   - Automatic port fallback (`8080..=8095`) so an occupied port never breaks the lobby QR code.

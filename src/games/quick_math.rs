@@ -173,9 +173,9 @@ impl Microgame for QuickMath {
         self.total_pts.entry(id.clone()).or_insert(0);
         if choice == self.question.correct_idx {
             let ms = (self.q_elapsed * 1000.0).round() as u32;
-            let pts = (100.0 - self.q_elapsed * 17.0)
+            let pts = (45.0 - self.q_elapsed * 8.0)
                 .round()
-                .clamp(30.0, 100.0) as i32;
+                .clamp(15.0, 45.0) as i32;
             *self.total_pts.entry(id.clone()).or_insert(0) += pts;
             self.fastest_ms
                 .entry(id.clone())

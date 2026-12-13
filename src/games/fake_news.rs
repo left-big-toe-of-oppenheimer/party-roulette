@@ -239,9 +239,9 @@ impl Microgame for FakeNews {
             .map(|p| {
                 let mut pts = 0;
                 if self.votes.get(&p.id).map(String::as_str) == Some(TRUTH_ID) {
-                    pts += 80;
+                    pts += 100;
                 }
-                pts += (self.fooled_by(&p.id) as i32) * 50;
+                pts += ((self.fooled_by(&p.id) as i32) * 40).min(120);
                 (p.id.clone(), pts)
             })
             .collect()
@@ -419,14 +419,14 @@ mod tests {
         game.update(0.1, &mut outbox);
         assert!(matches!(game.phase, Phase::Voting { .. }));
 
-        // p1 picks truth (+80), p2 falls for p1's lie (+50 to p1!)
+        // p1 picks truth (+100), p2 falls for p1's lie (+40 to p1!)
         game.on_input(&"p1".into(), &json!({"choice": TRUTH_ID}), &mut outbox);
         game.on_input(&"p2".into(), &json!({"choice": "p1"}), &mut outbox);
         game.update(0.1, &mut outbox);
         assert!(matches!(game.phase, Phase::Revealing { .. }));
 
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        assert_eq!(scores["p1"], 130);
+        assert_eq!(scores["p1"], 140);
         assert_eq!(scores["p2"], 0);
     }
 }

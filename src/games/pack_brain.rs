@@ -63,10 +63,10 @@ impl TrueOrFalse {
     }
     fn choices() -> Vec<Choice> {
         vec![
-            Choice { id: "0".into(), label: "TRUE (+35)".into(), color: Some("#2ecc71".into()) },
-            Choice { id: "1".into(), label: "FALSE (+35)".into(), color: Some("#e74c3c".into()) },
-            Choice { id: "2".into(), label: "2x TRUE (+70/-20)".into(), color: Some("#1abc9c".into()) },
-            Choice { id: "3".into(), label: "2x FALSE (+70/-20)".into(), color: Some("#9b59b6".into()) },
+            Choice { id: "0".into(), label: "TRUE (+25)".into(), color: Some("#2ecc71".into()) },
+            Choice { id: "1".into(), label: "FALSE (+25)".into(), color: Some("#e74c3c".into()) },
+            Choice { id: "2".into(), label: "2x TRUE (+50/-15)".into(), color: Some("#1abc9c".into()) },
+            Choice { id: "3".into(), label: "2x FALSE (+50/-15)".into(), color: Some("#9b59b6".into()) },
         ]
     }
     fn resolve(&mut self) {
@@ -76,9 +76,9 @@ impl TrueOrFalse {
             let guessed_true = c == 0 || c == 2;
             let doubled = c >= 2;
             let delta = if guessed_true == is_true {
-                if doubled { 70 } else { 35 }
+                if doubled { 50 } else { 25 }
             } else if doubled {
-                -20
+                -15
             } else {
                 0
             };
@@ -322,7 +322,7 @@ impl Microgame for WordScramble {
         };
         let (_, _, ok_idx) = SCRAMBLES[self.deck[self.idx]];
         if c as usize == ok_idx {
-            let pts = (100.0 - self.elapsed * 18.0).round().clamp(30.0, 100.0) as i32;
+            let pts = (45.0 - self.elapsed * 8.0).round().clamp(15.0, 45.0) as i32;
             *self.total.entry(id.clone()).or_insert(0) += pts;
             self.ans.insert(id.clone(), Some(pts));
         } else {
@@ -508,7 +508,7 @@ impl Microgame for CapitalQuiz {
         };
         let (_, _, ok_idx) = CAPITALS[self.deck[self.idx]];
         if c as usize == ok_idx {
-            let pts = (100.0 - self.elapsed * 18.0).round().clamp(30.0, 100.0) as i32;
+            let pts = (45.0 - self.elapsed * 8.0).round().clamp(15.0, 45.0) as i32;
             *self.total.entry(id.clone()).or_insert(0) += pts;
             self.ans.insert(id.clone(), Some(pts));
         } else {
@@ -912,7 +912,7 @@ impl Microgame for MinorityRules {
             }
             for (id, &c) in &self.picks {
                 if self.win_opts.contains(&c) {
-                    *self.total.entry(id.clone()).or_insert(0) += 80;
+                    *self.total.entry(id.clone()).or_insert(0) += 60;
                 }
             }
             self.reveal = 1.4;
@@ -1150,12 +1150,14 @@ impl Microgame for AcronymBattle {
         for target in self.votes.values() {
             *counts.entry(target.as_str()).or_insert(0) += 1;
         }
+        let max_votes = counts.values().copied().max().unwrap_or(0);
         self.players
             .iter()
             .map(|p| {
-                let base = if self.entries.contains_key(&p.id) { 20 } else { 0 };
+                let base = if self.entries.contains_key(&p.id) { 30 } else { 0 };
                 let v = counts.get(p.id.as_str()).copied().unwrap_or(0);
-                (p.id.clone(), base + v * 50)
+                let win_bonus = if max_votes > 0 && v == max_votes { 80 } else { 0 };
+                (p.id.clone(), base + win_bonus + (v * 30).min(90))
             })
             .collect()
     }
@@ -1278,7 +1280,7 @@ mod tests {
         g.on_input(&"p3".into(), &json!({"choice": 2}), &mut out);
         g.update(0.1, &mut out);
         let sc: HashMap<_, _> = g.scores().into_iter().collect();
-        assert_eq!(sc["p3"], 80);
+        assert_eq!(sc["p3"], 60);
         assert_eq!(sc["p1"], 0);
     }
 }

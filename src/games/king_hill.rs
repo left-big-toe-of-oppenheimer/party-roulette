@@ -207,7 +207,7 @@ impl Microgame for KingHill {
             .map(|(i, _)| i)
             .collect();
 
-        let rate = if in_zone.len() == 1 { 26.0 } else { 13.0 };
+        let rate = if in_zone.len() == 1 { 11.0 } else { 6.0 };
         for i in in_zone {
             self.contenders[i].crown_pts += rate * dt;
         }
@@ -313,7 +313,7 @@ mod tests {
 
         game.update(1.0, &mut outbox);
         let scores: HashMap<_, _> = game.scores().into_iter().collect();
-        assert_eq!(scores["p1"], 26);
+        assert_eq!(scores["p1"], 11);
         assert_eq!(scores["p2"], 0);
     }
 }
