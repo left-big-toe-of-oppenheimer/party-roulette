@@ -38,10 +38,10 @@ impl GamePack {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 63 GAMES",
-            Self::ActionArena => "ACTION ARENA (14)",
-            Self::SurvivalDodge => "SURVIVAL & DODGE (14)",
-            Self::SportsTerritory => "SPORTS & TERRITORY (12)",
+            Self::All => "ALL 73 GAMES",
+            Self::ActionArena => "ACTION ARENA (18)",
+            Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
+            Self::SportsTerritory => "SPORTS & TERRITORY (15)",
             Self::ReflexTiming => "REFLEX & TIMING (11)",
             Self::BrainTrivia => "BRAIN & TRIVIA (7)",
             Self::SocialCreative => "SOCIAL & CREATIVE (5)",
@@ -421,7 +421,7 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_63_games() {
+    fn game_packs_cover_all_73_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
@@ -429,7 +429,7 @@ mod tests {
             + GamePack::ReflexTiming.kinds().len()
             + GamePack::BrainTrivia.kinds().len()
             + GamePack::SocialCreative.kinds().len();
-        assert_eq!(all.len(), 63);
+        assert_eq!(all.len(), 73);
         assert_eq!(sum, all.len());
     }
 

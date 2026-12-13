@@ -23,6 +23,7 @@ pub mod most_likely;
 pub mod pack_action;
 pub mod pack_brain;
 pub mod pack_physics;
+pub mod pack_physics2;
 pub mod pack_reflex;
 pub mod pack_sports;
 pub mod pack_survival;
@@ -198,7 +199,11 @@ pub enum MicrogameKind {
     WreckingChain,
     MagneticPolarity,
     BubbleBumper,
-    // --- Survival & Dodge (14) ---
+    TrampolineRoyale,
+    TetherTug,
+    ArtilleryIsland,
+    LaserMirror,
+    // --- Survival & Dodge (17) ---
     MeteorDodge,
     ZombieTag,
     LaserSweep,
@@ -213,7 +218,10 @@ pub enum MicrogameKind {
     SpikeDrop,
     SeesawCliff,
     VortexWhirlpool,
-    // --- Sports & Territory (12) ---
+    PendulumGauntlet,
+    WindTunnel,
+    NewtonCradle,
+    // --- Sports & Territory (15) ---
     KingHill,
     CoinRush,
     BrickBrawl,
@@ -226,6 +234,9 @@ pub enum MicrogameKind {
     BountyHunter,
     BalloonPop,
     OrbitalSlingshot,
+    PinballPanic,
+    DominoAvalanche,
+    BilliardBreak,
     // --- Reflex & Timing (11) ---
     RedLight,
     ColorLiar,
@@ -271,6 +282,10 @@ impl MicrogameKind {
             Self::WreckingChain,
             Self::MagneticPolarity,
             Self::BubbleBumper,
+            Self::TrampolineRoyale,
+            Self::TetherTug,
+            Self::ArtilleryIsland,
+            Self::LaserMirror,
             Self::MeteorDodge,
             Self::ZombieTag,
             Self::LaserSweep,
@@ -285,6 +300,9 @@ impl MicrogameKind {
             Self::SpikeDrop,
             Self::SeesawCliff,
             Self::VortexWhirlpool,
+            Self::PendulumGauntlet,
+            Self::WindTunnel,
+            Self::NewtonCradle,
             Self::KingHill,
             Self::CoinRush,
             Self::BrickBrawl,
@@ -297,6 +315,9 @@ impl MicrogameKind {
             Self::BountyHunter,
             Self::BalloonPop,
             Self::OrbitalSlingshot,
+            Self::PinballPanic,
+            Self::DominoAvalanche,
+            Self::BilliardBreak,
             Self::RedLight,
             Self::ColorLiar,
             Self::MemoryFlash,
@@ -345,7 +366,11 @@ impl MicrogameKind {
             | Self::MeteorTag
             | Self::WreckingChain
             | Self::MagneticPolarity
-            | Self::BubbleBumper => GameCategory::ActionArena,
+            | Self::BubbleBumper
+            | Self::TrampolineRoyale
+            | Self::TetherTug
+            | Self::ArtilleryIsland
+            | Self::LaserMirror => GameCategory::ActionArena,
 
             Self::MeteorDodge
             | Self::ZombieTag
@@ -360,7 +385,10 @@ impl MicrogameKind {
             | Self::ElectricFence
             | Self::SpikeDrop
             | Self::SeesawCliff
-            | Self::VortexWhirlpool => GameCategory::SurvivalDodge,
+            | Self::VortexWhirlpool
+            | Self::PendulumGauntlet
+            | Self::WindTunnel
+            | Self::NewtonCradle => GameCategory::SurvivalDodge,
 
             Self::KingHill
             | Self::CoinRush
@@ -373,7 +401,10 @@ impl MicrogameKind {
             | Self::CheckpointRace
             | Self::BountyHunter
             | Self::BalloonPop
-            | Self::OrbitalSlingshot => GameCategory::SportsTerritory,
+            | Self::OrbitalSlingshot
+            | Self::PinballPanic
+            | Self::DominoAvalanche
+            | Self::BilliardBreak => GameCategory::SportsTerritory,
 
             Self::RedLight
             | Self::ColorLiar
@@ -419,6 +450,10 @@ impl MicrogameKind {
             Self::WreckingChain => "WRECKING CHAIN",
             Self::MagneticPolarity => "MAGNETIC POLARITY",
             Self::BubbleBumper => "BUBBLE BUMPER",
+            Self::TrampolineRoyale => "TRAMPOLINE ROYALE",
+            Self::TetherTug => "TETHER TUG",
+            Self::ArtilleryIsland => "ARTILLERY ISLAND",
+            Self::LaserMirror => "LASER MIRROR",
             Self::MeteorDodge => "METEOR DODGE",
             Self::ZombieTag => "ZOMBIE TAG",
             Self::LaserSweep => "LASER SWEEP",
@@ -433,6 +468,9 @@ impl MicrogameKind {
             Self::SpikeDrop => "SPIKE DROP",
             Self::SeesawCliff => "SEESAW CLIFF",
             Self::VortexWhirlpool => "VORTEX WHIRLPOOL",
+            Self::PendulumGauntlet => "PENDULUM GAUNTLET",
+            Self::WindTunnel => "WIND TUNNEL",
+            Self::NewtonCradle => "NEWTON'S CRADLE",
             Self::KingHill => "KING OF THE HILL",
             Self::CoinRush => "COIN RUSH",
             Self::BrickBrawl => "BRICK BRAWL",
@@ -445,6 +483,9 @@ impl MicrogameKind {
             Self::BountyHunter => "BOUNTY HUNTER",
             Self::BalloonPop => "BALLOON POP",
             Self::OrbitalSlingshot => "ORBITAL SLINGSHOT",
+            Self::PinballPanic => "PINBALL PANIC",
+            Self::DominoAvalanche => "DOMINO AVALANCHE",
+            Self::BilliardBreak => "BILLIARD BREAK",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
             Self::ColorLiar => "COLOR LIAR",
             Self::MemoryFlash => "MEMORY FLASH",
@@ -487,6 +528,10 @@ impl MicrogameKind {
             Self::WreckingChain => "Whip your Verlet wrecking ball around corners to smash rivals!",
             Self::MagneticPolarity => "FLIP! North/South polarity to launch charged steel orbs at rivals!",
             Self::BubbleBumper => "Tap INFLATE! for heavy knockback — dodge red popping needles!",
+            Self::TrampolineRoyale => "Bounce on spring pads & SLAM! onto rivals from above (+45)!",
+            Self::TetherTug => "GRAPPLE! rivals with Hooke's law spring tethers & yank them out!",
+            Self::ArtilleryIsland => "Lob parabolic shells against shifting WIND to blast rivals (+45)!",
+            Self::LaserMirror => "Bank reflecting lasers off mirrors & walls for +70 ricochet hits!",
             Self::MeteorDodge => "Steer & DASH to dodge red meteors and grab golden stars!",
             Self::ZombieTag => "Run from the green zombies — or hunt humans if infected!",
             Self::LaserSweep => "Slip through sweeping laser walls — or PHASE! through them!",
@@ -501,6 +546,9 @@ impl MicrogameKind {
             Self::SpikeDrop => "Spikes lock onto your feet — never stop moving!",
             Self::SeesawCliff => "Balance on the tilting beam above lava — STOMP! to tip rivals off!",
             Self::VortexWhirlpool => "Ride the swirling ocean whirlpool & grab gold treasure chests!",
+            Self::PendulumGauntlet => "Dodge harmonic pendulums & conveyor belts — DIVE! under blades!",
+            Self::WindTunnel => "Hide behind COVER or tap ANCHOR! to survive hurricane gusts!",
+            Self::NewtonCradle => "Dodge elastic momentum-transfer rail spheres & grab cyan cells!",
             Self::KingHill => "Hold the moving golden Crown Zone & SHOVE rivals out!",
             Self::CoinRush => "Grab coins & ruby gems — dash into rivals to STEAL!",
             Self::BrickBrawl => "Deflect bouncing balls with your paddle to smash bricks!",
@@ -513,6 +561,9 @@ impl MicrogameKind {
             Self::BountyHunter => "Hold the GOLD BOUNTY for +10/sec — tag the holder to steal it!",
             Self::BalloonPop => "Pop cyan (+10) & gold (+25) balloons — avoid RED bombs (-10)!",
             Self::OrbitalSlingshot => "Slingshot around 3 gravity planets to collect gold stars (+25)!",
+            Self::PinballPanic => "FLIP! golden pinballs into high-bounce bumpers (+15) & JACKPOT (+55)!",
+            Self::DominoAvalanche => "RAM! into domino rows to trigger huge chain reactions (+10 each)!",
+            Self::BilliardBreak => "Use 2D elastic pool shots to sink balls & the 8-ball (+60)!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
             Self::ColorLiar => "Tap the INK COLOR of the word — ignore what it says!",
             Self::MemoryFlash => "Memorize the 5 flashing colors & tap them back in order!",
@@ -555,6 +606,10 @@ impl MicrogameKind {
             Self::WreckingChain => Box::new(pack_physics::WreckingChain::new()),
             Self::MagneticPolarity => Box::new(pack_physics::MagneticPolarity::new()),
             Self::BubbleBumper => Box::new(pack_physics::BubbleBumper::new()),
+            Self::TrampolineRoyale => Box::new(pack_physics2::TrampolineRoyale::new()),
+            Self::TetherTug => Box::new(pack_physics2::TetherTug::new()),
+            Self::ArtilleryIsland => Box::new(pack_physics2::ArtilleryIsland::new()),
+            Self::LaserMirror => Box::new(pack_physics2::LaserMirror::new()),
             Self::MeteorDodge => Box::new(meteor_dodge::MeteorDodge::new()),
             Self::ZombieTag => Box::new(zombie_tag::ZombieTag::new()),
             Self::LaserSweep => Box::new(laser_sweep::LaserSweep::new()),
@@ -569,6 +624,9 @@ impl MicrogameKind {
             Self::SpikeDrop => Box::new(pack_survival::SpikeDrop::new()),
             Self::SeesawCliff => Box::new(pack_physics::SeesawCliff::new()),
             Self::VortexWhirlpool => Box::new(pack_physics::VortexWhirlpool::new()),
+            Self::PendulumGauntlet => Box::new(pack_physics2::PendulumGauntlet::new()),
+            Self::WindTunnel => Box::new(pack_physics2::WindTunnel::new()),
+            Self::NewtonCradle => Box::new(pack_physics2::NewtonCradle::new()),
             Self::KingHill => Box::new(king_hill::KingHill::new()),
             Self::CoinRush => Box::new(coin_rush::CoinRush::new()),
             Self::BrickBrawl => Box::new(brick_brawl::BrickBrawl::new()),
@@ -581,6 +639,9 @@ impl MicrogameKind {
             Self::BountyHunter => Box::new(pack_sports::BountyHunter::new()),
             Self::BalloonPop => Box::new(pack_sports::BalloonPop::new()),
             Self::OrbitalSlingshot => Box::new(pack_physics::OrbitalSlingshot::new()),
+            Self::PinballPanic => Box::new(pack_physics2::PinballPanic::new()),
+            Self::DominoAvalanche => Box::new(pack_physics2::DominoAvalanche::new()),
+            Self::BilliardBreak => Box::new(pack_physics2::BilliardBreak::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
             Self::ColorLiar => Box::new(color_liar::ColorLiar::new()),
             Self::MemoryFlash => Box::new(memory_flash::MemoryFlash::new()),
@@ -668,9 +729,9 @@ mod tests {
     }
 
     #[test]
-    fn all_63_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_73_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 63);
+        assert_eq!(all.len(), 73);
 
         let adversarial = [
             json!({}),
