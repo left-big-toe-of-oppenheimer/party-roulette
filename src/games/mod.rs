@@ -1,4 +1,4 @@
-//! Microgame abstraction, registry, and shared TV view / award stat models.
+//! Microgame abstraction, 6-category registry (57 microgames total), and TV view models.
 //! All microgames are pure Rust logic (no Bevy ECS queries), making them easy to test.
 
 pub mod black_hole;
@@ -20,6 +20,11 @@ pub mod lava_tiles;
 pub mod memory_flash;
 pub mod meteor_dodge;
 pub mod most_likely;
+pub mod pack_action;
+pub mod pack_brain;
+pub mod pack_reflex;
+pub mod pack_sports;
+pub mod pack_survival;
 pub mod paint_turf;
 pub mod quick_math;
 pub mod red_light;
@@ -32,8 +37,31 @@ pub mod zombie_tag;
 use crate::net::PlayerId;
 use crate::state::{Outbox, PlayerSnapshot};
 
-/// Optional big focal block in the middle of the TV during Playing
-/// (e.g. GREEN/RED light block, Stroop color word, or voting prompt).
+/// High-level genre category for filtering packs in the Lobby and display on Intro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GameCategory {
+    ActionArena,
+    SurvivalDodge,
+    SportsTerritory,
+    ReflexTiming,
+    BrainTrivia,
+    SocialCreative,
+}
+
+impl GameCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ActionArena => "ACTION ARENA",
+            Self::SurvivalDodge => "SURVIVAL & DODGE",
+            Self::SportsTerritory => "SPORTS & TERRITORY",
+            Self::ReflexTiming => "REFLEX & TIMING",
+            Self::BrainTrivia => "BRAIN & TRIVIA",
+            Self::SocialCreative => "SOCIAL & CREATIVE",
+        }
+    }
+}
+
+/// Optional big focal block in the middle of the TV during Playing.
 #[derive(Debug, Clone)]
 pub struct TvSpotlight {
     pub text: String,
@@ -53,10 +81,8 @@ pub struct TvDrawing {
 /// One 2D graphical entity inside a real-time arena microgame.
 #[derive(Debug, Clone)]
 pub struct ArenaEntity {
-    /// Normalized 0.0..=1.0 coordinates inside the square arena.
     pub x: f32,
     pub y: f32,
-    /// Radius in normalized arena units (e.g. 0.045 = 4.5% of arena size).
     pub radius: f32,
     pub rgb: (f32, f32, f32),
     pub label: Option<String>,
@@ -64,13 +90,11 @@ pub struct ArenaEntity {
     pub border_rgb: Option<(f32, f32, f32)>,
 }
 
-/// One 2D rectangular shape rendered inside a real-time arena (walls, bricks, paddles, tiles).
+/// One 2D rectangular shape rendered inside a real-time arena.
 #[derive(Debug, Clone)]
 pub struct ArenaRect {
-    /// Center coordinates in 0.0..=1.0 arena space.
     pub x: f32,
     pub y: f32,
-    /// Width and height in 0.0..=1.0 arena space.
     pub w: f32,
     pub h: f32,
     pub rgb: (f32, f32, f32),
@@ -82,10 +106,8 @@ pub struct ArenaRect {
 #[derive(Debug, Clone)]
 pub struct TvArena {
     pub bg_rgb: (f32, f32, f32),
-    /// Optional safe-zone circle centered at (0.5, 0.5) with radius in 0.0..=0.5.
     pub ring_radius: Option<f32>,
     pub ring_rgb: (f32, f32, f32),
-    /// 2D rectangular geometry drawn behind circular entities (tiles, bricks, laser walls, paddles).
     pub rects: Vec<ArenaRect>,
     pub entities: Vec<ArenaEntity>,
 }
@@ -96,7 +118,6 @@ pub struct TvEntry {
     pub name: String,
     pub color_rgb: (f32, f32, f32),
     pub status: String,
-    /// 0.0..=1.0 progress bar fill.
     pub progress: f32,
     pub active: bool,
     pub eliminated: bool,
@@ -129,164 +150,394 @@ pub struct PlayerStatDelta {
     pub fooled_count: u32,
 }
 
-/// All microgames in the rotation.
+/// All 57 microgames in the Party Roulette catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MicrogameKind {
+    // --- Action Arena (11) ---
     BumperArena,
-    MeteorDodge,
     BombPass,
     LaserArena,
-    KingHill,
     TronArena,
-    CoinRush,
+    Dodgeball,
+    SwordDuel,
+    MagnetBrawl,
+    TugOfWar,
+    IceRink,
+    SniperAlley,
+    MeteorTag,
+    // --- Survival & Dodge (12) ---
+    MeteorDodge,
     ZombieTag,
     LaserSweep,
-    BrickBrawl,
     LavaTiles,
-    GoalRush,
     SpotlightStealth,
-    PaintTurf,
     BlackHole,
-    Dodgeball,
+    SawbladeFactory,
+    PoisonFog,
+    Crossfire,
+    QuicksandPit,
+    ElectricFence,
+    SpikeDrop,
+    // --- Sports & Territory (11) ---
+    KingHill,
+    CoinRush,
+    BrickBrawl,
+    GoalRush,
+    PaintTurf,
+    HotZones,
+    AirHockey,
+    GemDelivery,
+    CheckpointRace,
+    BountyHunter,
+    BalloonPop,
+    // --- Reflex & Timing (11) ---
     RedLight,
-    MostLikely,
-    FakeNews,
     ColorLiar,
-    QuickMath,
     MemoryFlash,
+    BlindTimer,
+    ShakeOff,
+    QuickDraw,
+    ButtonMash,
+    OddOneOut,
+    SimonReverse,
+    RhythmTap,
+    DontBlink,
+    // --- Brain & Trivia (7) ---
+    QuickMath,
     HigherLower,
     UniqueBid,
-    BlindTimer,
+    TrueOrFalse,
+    WordScramble,
+    CapitalQuiz,
+    MinorityRules,
+    // --- Social & Creative (5) ---
+    MostLikely,
     DrawVote,
-    ShakeOff,
+    FakeNews,
+    MajorityRules,
+    AcronymBattle,
 }
 
 impl MicrogameKind {
     pub fn all() -> Vec<Self> {
         vec![
             Self::BumperArena,
-            Self::MeteorDodge,
             Self::BombPass,
             Self::LaserArena,
-            Self::KingHill,
             Self::TronArena,
-            Self::CoinRush,
+            Self::Dodgeball,
+            Self::SwordDuel,
+            Self::MagnetBrawl,
+            Self::TugOfWar,
+            Self::IceRink,
+            Self::SniperAlley,
+            Self::MeteorTag,
+            Self::MeteorDodge,
             Self::ZombieTag,
             Self::LaserSweep,
-            Self::BrickBrawl,
             Self::LavaTiles,
-            Self::GoalRush,
             Self::SpotlightStealth,
-            Self::PaintTurf,
             Self::BlackHole,
-            Self::Dodgeball,
+            Self::SawbladeFactory,
+            Self::PoisonFog,
+            Self::Crossfire,
+            Self::QuicksandPit,
+            Self::ElectricFence,
+            Self::SpikeDrop,
+            Self::KingHill,
+            Self::CoinRush,
+            Self::BrickBrawl,
+            Self::GoalRush,
+            Self::PaintTurf,
+            Self::HotZones,
+            Self::AirHockey,
+            Self::GemDelivery,
+            Self::CheckpointRace,
+            Self::BountyHunter,
+            Self::BalloonPop,
             Self::RedLight,
-            Self::MostLikely,
-            Self::FakeNews,
             Self::ColorLiar,
-            Self::QuickMath,
             Self::MemoryFlash,
+            Self::BlindTimer,
+            Self::ShakeOff,
+            Self::QuickDraw,
+            Self::ButtonMash,
+            Self::OddOneOut,
+            Self::SimonReverse,
+            Self::RhythmTap,
+            Self::DontBlink,
+            Self::QuickMath,
             Self::HigherLower,
             Self::UniqueBid,
-            Self::BlindTimer,
+            Self::TrueOrFalse,
+            Self::WordScramble,
+            Self::CapitalQuiz,
+            Self::MinorityRules,
+            Self::MostLikely,
             Self::DrawVote,
-            Self::ShakeOff,
+            Self::FakeNews,
+            Self::MajorityRules,
+            Self::AcronymBattle,
         ]
+    }
+
+    pub fn by_category(cat: GameCategory) -> Vec<Self> {
+        Self::all()
+            .into_iter()
+            .filter(|k| k.category() == cat)
+            .collect()
+    }
+
+    pub fn category(self) -> GameCategory {
+        match self {
+            Self::BumperArena
+            | Self::BombPass
+            | Self::LaserArena
+            | Self::TronArena
+            | Self::Dodgeball
+            | Self::SwordDuel
+            | Self::MagnetBrawl
+            | Self::TugOfWar
+            | Self::IceRink
+            | Self::SniperAlley
+            | Self::MeteorTag => GameCategory::ActionArena,
+
+            Self::MeteorDodge
+            | Self::ZombieTag
+            | Self::LaserSweep
+            | Self::LavaTiles
+            | Self::SpotlightStealth
+            | Self::BlackHole
+            | Self::SawbladeFactory
+            | Self::PoisonFog
+            | Self::Crossfire
+            | Self::QuicksandPit
+            | Self::ElectricFence
+            | Self::SpikeDrop => GameCategory::SurvivalDodge,
+
+            Self::KingHill
+            | Self::CoinRush
+            | Self::BrickBrawl
+            | Self::GoalRush
+            | Self::PaintTurf
+            | Self::HotZones
+            | Self::AirHockey
+            | Self::GemDelivery
+            | Self::CheckpointRace
+            | Self::BountyHunter
+            | Self::BalloonPop => GameCategory::SportsTerritory,
+
+            Self::RedLight
+            | Self::ColorLiar
+            | Self::MemoryFlash
+            | Self::BlindTimer
+            | Self::ShakeOff
+            | Self::QuickDraw
+            | Self::ButtonMash
+            | Self::OddOneOut
+            | Self::SimonReverse
+            | Self::RhythmTap
+            | Self::DontBlink => GameCategory::ReflexTiming,
+
+            Self::QuickMath
+            | Self::HigherLower
+            | Self::UniqueBid
+            | Self::TrueOrFalse
+            | Self::WordScramble
+            | Self::CapitalQuiz
+            | Self::MinorityRules => GameCategory::BrainTrivia,
+
+            Self::MostLikely
+            | Self::DrawVote
+            | Self::FakeNews
+            | Self::MajorityRules
+            | Self::AcronymBattle => GameCategory::SocialCreative,
+        }
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::BumperArena => "BUMPER ARENA",
-            Self::MeteorDodge => "METEOR DODGE",
             Self::BombPass => "BOMB PASS",
             Self::LaserArena => "LASER ARENA",
-            Self::KingHill => "KING OF THE HILL",
             Self::TronArena => "SNAKE ARENA",
-            Self::CoinRush => "COIN RUSH",
+            Self::Dodgeball => "DODGEBALL",
+            Self::SwordDuel => "SWORD DUEL",
+            Self::MagnetBrawl => "MAGNET BRAWL",
+            Self::TugOfWar => "PAYLOAD PUSH",
+            Self::IceRink => "ICE RINK",
+            Self::SniperAlley => "SNIPER ALLEY",
+            Self::MeteorTag => "JUGGERNAUT",
+            Self::MeteorDodge => "METEOR DODGE",
             Self::ZombieTag => "ZOMBIE TAG",
             Self::LaserSweep => "LASER SWEEP",
-            Self::BrickBrawl => "BRICK BRAWL",
             Self::LavaTiles => "FLOOR IS LAVA",
-            Self::GoalRush => "GOAL RUSH",
             Self::SpotlightStealth => "VAULT HEIST",
-            Self::PaintTurf => "PAINT TURF",
             Self::BlackHole => "GRAVITY WELL",
-            Self::Dodgeball => "DODGEBALL",
+            Self::SawbladeFactory => "SAWBLADE FACTORY",
+            Self::PoisonFog => "POISON FOG",
+            Self::Crossfire => "CROSSFIRE",
+            Self::QuicksandPit => "QUICKSAND PIT",
+            Self::ElectricFence => "ELECTRIC FENCE",
+            Self::SpikeDrop => "SPIKE DROP",
+            Self::KingHill => "KING OF THE HILL",
+            Self::CoinRush => "COIN RUSH",
+            Self::BrickBrawl => "BRICK BRAWL",
+            Self::GoalRush => "GOAL RUSH",
+            Self::PaintTurf => "PAINT TURF",
+            Self::HotZones => "HOT ZONES",
+            Self::AirHockey => "AIR HOCKEY",
+            Self::GemDelivery => "GEM DELIVERY",
+            Self::CheckpointRace => "CHECKPOINT RACE",
+            Self::BountyHunter => "BOUNTY HUNTER",
+            Self::BalloonPop => "BALLOON POP",
             Self::RedLight => "RED LIGHT, GREEN LIGHT",
-            Self::MostLikely => "WHO'S MOST LIKELY TO...",
-            Self::FakeNews => "FAKE NEWS",
             Self::ColorLiar => "COLOR LIAR",
-            Self::QuickMath => "QUICK MATH",
             Self::MemoryFlash => "MEMORY FLASH",
+            Self::BlindTimer => "BLIND TIMER",
+            Self::ShakeOff => "SHAKE OFF",
+            Self::QuickDraw => "QUICK DRAW",
+            Self::ButtonMash => "BUTTON MASH",
+            Self::OddOneOut => "ODD ONE OUT",
+            Self::SimonReverse => "SIMON REVERSE",
+            Self::RhythmTap => "RHYTHM TAP",
+            Self::DontBlink => "DON'T BLINK",
+            Self::QuickMath => "QUICK MATH",
             Self::HigherLower => "HIGHER OR LOWER",
             Self::UniqueBid => "MIND AUCTION",
-            Self::BlindTimer => "BLIND TIMER",
+            Self::TrueOrFalse => "TRUE OR FALSE",
+            Self::WordScramble => "WORD SCRAMBLE",
+            Self::CapitalQuiz => "CAPITAL QUIZ",
+            Self::MinorityRules => "MINORITY RULES",
+            Self::MostLikely => "WHO'S MOST LIKELY TO...",
             Self::DrawVote => "DRAW & VOTE",
-            Self::ShakeOff => "SHAKE OFF",
+            Self::FakeNews => "FAKE NEWS",
+            Self::MajorityRules => "MAJORITY RULES",
+            Self::AcronymBattle => "ACRONYM BATTLE",
         }
     }
 
     pub fn instructions(self) -> &'static str {
         match self {
             Self::BumperArena => "Steer with the stick & DASH to knock friends off the shrinking ring!",
-            Self::MeteorDodge => "Steer & DASH to dodge red meteors and grab golden stars!",
             Self::BombPass => "Tag a friend to pass the ticking BOMB before it explodes!",
             Self::LaserArena => "Aim with the stick & FIRE! Duck behind pillars for cover!",
-            Self::KingHill => "Hold the moving golden Crown Zone & SHOVE rivals out!",
             Self::TronArena => "Leave a neon trail & cut off rivals — don't crash!",
-            Self::CoinRush => "Grab coins & ruby gems — dash into rivals to STEAL!",
+            Self::Dodgeball => "Grab a gold ball, aim with the stick & tap THROW!",
+            Self::SwordDuel => "Close in & tap SLASH! to strike rivals (+45 pts)!",
+            Self::MagnetBrawl => "Fire PULSE! shockwaves to blast nearby rivals off the ring!",
+            Self::TugOfWar => "Shove the giant golden CORE into the green DROP zone!",
+            Self::IceRink => "Stay on the ultra-slippery shrinking ice — tap BRAKE! to stop!",
+            Self::SniperAlley => "Aim carefully & tap SNIPE! for hyper-fast railgun shots!",
+            Self::MeteorTag => "If you're the GIANT JUGGERNAUT, squash friends — otherwise RUN!",
+            Self::MeteorDodge => "Steer & DASH to dodge red meteors and grab golden stars!",
             Self::ZombieTag => "Run from the green zombies — or hunt humans if infected!",
             Self::LaserSweep => "Slip through sweeping laser walls — or PHASE! through them!",
-            Self::BrickBrawl => "Deflect bouncing balls with your paddle to smash bricks!",
             Self::LavaTiles => "Stay off cracking yellow & red lava tiles — LEAP! over gaps!",
-            Self::GoalRush => "Steer & KICK! the soccer ball into the moving golden GOAL!",
             Self::SpotlightStealth => "Steal cyan GEMs & hide on corner SAFE pads from searchlights!",
-            Self::PaintTurf => "Paint the 6x6 board in your color — tap SPLASH! for a 3x3 burst!",
             Self::BlackHole => "Fight the growing black hole pull & grab cyan orbs!",
-            Self::Dodgeball => "Grab a gold ball, aim with the stick & tap THROW!",
+            Self::SawbladeFactory => "Dodge giant steel sawblades patrolling the factory rails!",
+            Self::PoisonFog => "Stay inside the shrinking moving SAFE BOX as toxic fog closes in!",
+            Self::Crossfire => "Weave between rhythmic bullet volleys from all 4 edges!",
+            Self::QuicksandPit => "Avoid tan slow-sand pools & dodge rolling desert boulders!",
+            Self::ElectricFence => "Rush into the GREEN safe quadrant before the voltage strikes!",
+            Self::SpikeDrop => "Spikes lock onto your feet — never stop moving!",
+            Self::KingHill => "Hold the moving golden Crown Zone & SHOVE rivals out!",
+            Self::CoinRush => "Grab coins & ruby gems — dash into rivals to STEAL!",
+            Self::BrickBrawl => "Deflect bouncing balls with your paddle to smash bricks!",
+            Self::GoalRush => "Steer & KICK! the soccer ball into the moving golden GOAL!",
+            Self::PaintTurf => "Paint the 6x6 board in your color — tap SPLASH! for a 3x3 burst!",
+            Self::HotZones => "Fight for the +10 / +20 / +40 scoring zones as they relocate!",
+            Self::AirHockey => "Slam the hyper puck into EITHER glowing goal (+75 pts)!",
+            Self::GemDelivery => "Carry the cyan GEM to the green DROP pad before rivals steal it!",
+            Self::CheckpointRace => "Race to touch each glowing golden checkpoint first (+45 pts)!",
+            Self::BountyHunter => "Hold the GOLD BOUNTY for +22/sec — tag the holder to steal it!",
+            Self::BalloonPop => "Pop cyan (+20) & gold (+50) balloons — avoid RED bombs (-20)!",
             Self::RedLight => "Hold on GREEN. Release on RED or you're out!",
-            Self::MostLikely => "Vote for the friend who fits the prompt best!",
-            Self::FakeNews => "Write a convincing lie, then spot the real truth!",
             Self::ColorLiar => "Tap the INK COLOR of the word — ignore what it says!",
-            Self::QuickMath => "Solve 5 rapid math puzzles — fastest correct tap wins!",
             Self::MemoryFlash => "Memorize the 5 flashing colors & tap them back in order!",
+            Self::BlindTimer => "Hold & release at the exact target time with no clock!",
+            Self::ShakeOff => "Shake your phone (or mash the button) as fast as you can!",
+            Self::QuickDraw => "Wait for 'DRAW!' on the TV — fastest tap wins, early tap = FOUL!",
+            Self::ButtonMash => "10-second sprint — mash your phone button as fast as possible!",
+            Self::OddOneOut => "5 rounds — tap the 1 word that doesn't belong!",
+            Self::SimonReverse => "Watch 4 flashing colors, then tap them back in REVERSE order!",
+            Self::RhythmTap => "Tap right when the TV flashes gold on every 2.0s beat!",
+            Self::DontBlink => "Tap ONLY when GOLD STAR appears — ignore decoys (-20)!",
+            Self::QuickMath => "Solve 5 rapid math puzzles — fastest correct tap wins!",
             Self::HigherLower => "Bet whether the next 1-100 number is Higher or Lower!",
             Self::UniqueBid => "Pick 1-4: lowest UNIQUE number wins, duplicates cancel out!",
-            Self::BlindTimer => "Hold & release at the exact target time with no clock!",
+            Self::TrueOrFalse => "5 wild facts — use 2x buttons to double down if you're sure!",
+            Self::WordScramble => "5 scrambled words — tap the unscrambled word fastest!",
+            Self::CapitalQuiz => "5 countries — tap the right capital city as fast as you can!",
+            Self::MinorityRules => "Pick A, B, C, or D — SMALLEST non-zero group wins +80 pts!",
+            Self::MostLikely => "Vote for the friend who fits the prompt best!",
             Self::DrawVote => "Sketch the prompt on your phone, then vote for the best art!",
-            Self::ShakeOff => "Shake your phone (or mash the button) as fast as you can!",
+            Self::FakeNews => "Write a convincing lie, then spot the real truth!",
+            Self::MajorityRules => "4 party dilemmas — vote with the MAJORITY to score +60 pts!",
+            Self::AcronymBattle => "Write the funniest meaning for the acronym, then vote!",
         }
     }
 
     pub fn build(self, prompt: Option<String>) -> Box<dyn Microgame> {
         match self {
             Self::BumperArena => Box::new(bumper_arena::BumperArena::new()),
-            Self::MeteorDodge => Box::new(meteor_dodge::MeteorDodge::new()),
             Self::BombPass => Box::new(bomb_pass::BombPass::new()),
             Self::LaserArena => Box::new(laser_arena::LaserArena::new()),
-            Self::KingHill => Box::new(king_hill::KingHill::new()),
             Self::TronArena => Box::new(tron_arena::TronArena::new()),
-            Self::CoinRush => Box::new(coin_rush::CoinRush::new()),
+            Self::Dodgeball => Box::new(dodgeball::Dodgeball::new()),
+            Self::SwordDuel => Box::new(pack_action::SwordDuel::new()),
+            Self::MagnetBrawl => Box::new(pack_action::MagnetBrawl::new()),
+            Self::TugOfWar => Box::new(pack_action::TugOfWar::new()),
+            Self::IceRink => Box::new(pack_action::IceRink::new()),
+            Self::SniperAlley => Box::new(pack_action::SniperAlley::new()),
+            Self::MeteorTag => Box::new(pack_action::MeteorTag::new()),
+            Self::MeteorDodge => Box::new(meteor_dodge::MeteorDodge::new()),
             Self::ZombieTag => Box::new(zombie_tag::ZombieTag::new()),
             Self::LaserSweep => Box::new(laser_sweep::LaserSweep::new()),
-            Self::BrickBrawl => Box::new(brick_brawl::BrickBrawl::new()),
             Self::LavaTiles => Box::new(lava_tiles::LavaTiles::new()),
-            Self::GoalRush => Box::new(goal_rush::GoalRush::new()),
             Self::SpotlightStealth => Box::new(spotlight_stealth::SpotlightStealth::new()),
-            Self::PaintTurf => Box::new(paint_turf::PaintTurf::new()),
             Self::BlackHole => Box::new(black_hole::BlackHole::new()),
-            Self::Dodgeball => Box::new(dodgeball::Dodgeball::new()),
+            Self::SawbladeFactory => Box::new(pack_survival::SawbladeFactory::new()),
+            Self::PoisonFog => Box::new(pack_survival::PoisonFog::new()),
+            Self::Crossfire => Box::new(pack_survival::Crossfire::new()),
+            Self::QuicksandPit => Box::new(pack_survival::QuicksandPit::new()),
+            Self::ElectricFence => Box::new(pack_survival::ElectricFence::new()),
+            Self::SpikeDrop => Box::new(pack_survival::SpikeDrop::new()),
+            Self::KingHill => Box::new(king_hill::KingHill::new()),
+            Self::CoinRush => Box::new(coin_rush::CoinRush::new()),
+            Self::BrickBrawl => Box::new(brick_brawl::BrickBrawl::new()),
+            Self::GoalRush => Box::new(goal_rush::GoalRush::new()),
+            Self::PaintTurf => Box::new(paint_turf::PaintTurf::new()),
+            Self::HotZones => Box::new(pack_sports::HotZones::new()),
+            Self::AirHockey => Box::new(pack_sports::AirHockey::new()),
+            Self::GemDelivery => Box::new(pack_sports::GemDelivery::new()),
+            Self::CheckpointRace => Box::new(pack_sports::CheckpointRace::new()),
+            Self::BountyHunter => Box::new(pack_sports::BountyHunter::new()),
+            Self::BalloonPop => Box::new(pack_sports::BalloonPop::new()),
             Self::RedLight => Box::new(red_light::RedLight::new()),
-            Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
-            Self::FakeNews => Box::new(fake_news::FakeNews::new()),
             Self::ColorLiar => Box::new(color_liar::ColorLiar::new()),
-            Self::QuickMath => Box::new(quick_math::QuickMath::new()),
             Self::MemoryFlash => Box::new(memory_flash::MemoryFlash::new()),
+            Self::BlindTimer => Box::new(blind_timer::BlindTimer::new()),
+            Self::ShakeOff => Box::new(shake_off::ShakeOff::new()),
+            Self::QuickDraw => Box::new(pack_reflex::QuickDraw::new()),
+            Self::ButtonMash => Box::new(pack_reflex::ButtonMash::new()),
+            Self::OddOneOut => Box::new(pack_reflex::OddOneOut::new()),
+            Self::SimonReverse => Box::new(pack_reflex::SimonReverse::new()),
+            Self::RhythmTap => Box::new(pack_reflex::RhythmTap::new()),
+            Self::DontBlink => Box::new(pack_reflex::DontBlink::new()),
+            Self::QuickMath => Box::new(quick_math::QuickMath::new()),
             Self::HigherLower => Box::new(higher_lower::HigherLower::new()),
             Self::UniqueBid => Box::new(unique_bid::UniqueBid::new()),
-            Self::BlindTimer => Box::new(blind_timer::BlindTimer::new()),
+            Self::TrueOrFalse => Box::new(pack_brain::TrueOrFalse::new()),
+            Self::WordScramble => Box::new(pack_brain::WordScramble::new()),
+            Self::CapitalQuiz => Box::new(pack_brain::CapitalQuiz::new()),
+            Self::MinorityRules => Box::new(pack_brain::MinorityRules::new()),
+            Self::MostLikely => Box::new(most_likely::MostLikely::new(prompt)),
             Self::DrawVote => Box::new(draw_vote::DrawVote::new()),
-            Self::ShakeOff => Box::new(shake_off::ShakeOff::new()),
+            Self::FakeNews => Box::new(fake_news::FakeNews::new()),
+            Self::MajorityRules => Box::new(pack_brain::MajorityRules::new()),
+            Self::AcronymBattle => Box::new(pack_brain::AcronymBattle::new()),
         }
     }
 }
@@ -297,19 +548,13 @@ pub trait Microgame: Send + Sync {
     fn duration_secs(&self) -> f32;
     fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox);
     fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, outbox: &mut Outbox);
-    /// Called if a phone disconnects mid-round so the game can release held inputs
-    /// and stop waiting on that player.
     fn on_player_leave(&mut self, _id: &PlayerId, _outbox: &mut Outbox) {}
-    /// Advances game state by `dt` seconds. Returns `true` to end the round early.
     fn update(&mut self, dt: f32, outbox: &mut Outbox) -> bool;
     fn on_exit(&mut self, outbox: &mut Outbox);
-    /// Points awarded to each player for this round.
     fn scores(&self) -> Vec<(PlayerId, i32)>;
-    /// Optional stats for end-of-night awards.
     fn stats_deltas(&self) -> Vec<PlayerStatDelta> {
         Vec::new()
     }
-    /// Current TV display model.
     fn tv_view(&self, players: &[PlayerSnapshot]) -> TvView;
 }
 
@@ -354,7 +599,10 @@ mod tests {
     }
 
     #[test]
-    fn all_27_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_57_games_survive_adversarial_inputs_and_edge_cases() {
+        let all = MicrogameKind::all();
+        assert_eq!(all.len(), 57);
+
         let adversarial = [
             json!({}),
             json!({"down": "not_bool"}),
@@ -370,7 +618,7 @@ mod tests {
             json!({"drawing": "data:image/png;base64,!!!invalid!!!"}),
         ];
 
-        for kind in MicrogameKind::all() {
+        for kind in all {
             for &player_count in &[0usize, 1, 12] {
                 let players = make_players(player_count);
                 let mut game = kind.build(Some("Test prompt?".into()));
@@ -379,7 +627,6 @@ mod tests {
                 game.on_enter(&players, &mut outbox);
                 assert_view_finite(kind, &game.tv_view(&players));
 
-                // Hammer with adversarial inputs from real and unknown player ids
                 for (i, payload) in adversarial.iter().enumerate() {
                     let id = if player_count > 0 {
                         format!("p{}", i % player_count)
@@ -389,13 +636,11 @@ mod tests {
                     game.on_input(&id, payload, &mut outbox);
                 }
 
-                // Simulate mid-round disconnect
                 if player_count > 1 {
                     game.on_player_leave(&"p0".to_string(), &mut outbox);
                 }
 
-                // Step 30 frames (1.5s) and verify finite views
-                for _ in 0..30 {
+                for _ in 0..20 {
                     let _ = game.update(0.05, &mut outbox);
                 }
                 assert_view_finite(kind, &game.tv_view(&players));

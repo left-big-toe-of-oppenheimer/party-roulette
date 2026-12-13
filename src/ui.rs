@@ -450,11 +450,18 @@ pub fn spawn_intro_ui(
         .current_kind
         .map(|k| k.name())
         .unwrap_or("NEXT GAME");
+    let category = rounds
+        .current_kind
+        .map(|k| k.category().label())
+        .unwrap_or("PARTY ROULETTE");
     let instructions = rounds
         .current_kind
         .map(|k| k.instructions())
         .unwrap_or("Get ready!");
-    let round_label = format!("ROUND {} OF {}", rounds.round_index, rounds.total_rounds);
+    let round_label = format!(
+        "ROUND {} OF {}   |   CATEGORY: {}",
+        rounds.round_index, rounds.total_rounds, category
+    );
     let chaos = rounds.current_modifier.banner();
 
     if chaos.is_some() {

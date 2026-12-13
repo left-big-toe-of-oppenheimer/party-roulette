@@ -3,7 +3,7 @@
 A local multiplayer couch party game built in **Rust** with **Bevy 0.20.1** and an embedded **Axum** WebSocket server. One PC drives the TV (HDMI), and up to **12 friends** join instantly from their phone browsers over the same WiFi — **no phone app install required**.
 
 ## Highlights
-- **27 Built-In Microgames** across 2D physics arenas, reflex challenges, drawing galleries, trivia bluffing, and social voting.
+- **57 Built-In Microgames across 6 Categories** — Action Arena, Survival & Dodge, Sports & Territory, Reflex & Timing, Brain & Trivia, and Social & Creative.
 - **Zero-Install Mobile Web Controller** (`assets/phone.html`) embedded directly into the binary with 7 adaptive modes: `hold`, `vote`, `buttons`, `draw` (multi-color touch canvas), `shake` (accelerometer + tap fallback), `pad` (multi-touch virtual thumbstick + action button), and `text` input — plus live floating reaction emotes.
 - **Commercial-Grade Reliability:**
   - Automatic port fallback (`8080..=8095`) so an occupied port never breaks the lobby QR code.
@@ -33,7 +33,7 @@ cargo build --release
 | Flag | Description |
 |---|---|
 | `-p, --port <PORT>` | Preferred HTTP/WebSocket port (default: `8080`, also reads `PARTY_ROULETTE_PORT`) |
-| `-r, --rounds <N>` | Rounds per match (`1..=27`) |
+| `-r, --rounds <N>` | Rounds per match (`1..=57`) |
 | `-w, --windowed` | Start in windowed mode instead of borderless fullscreen |
 | `-m, --muted` | Start with sound effects muted |
 | `-V, --version` | Print version and exit |
@@ -46,8 +46,8 @@ cargo build --release
 | Context | Key | Action |
 |---|---|---|
 | **Lobby** | `Space` | Start match (requires ≥ 1 connected player) |
-| **Lobby** | `Left` / `Right` (or `-` / `+`) | Adjust rounds per match (`1..=27`) |
-| **Lobby** | `P` | Cycle Game Pack (`ALL 27` / `2D ARCADE ONLY` / `PARTY & BRAIN ONLY`) |
+| **Lobby** | `Left` / `Right` (or `-` / `+`) | Adjust rounds per match (`1..=57`) |
+| **Lobby** | `P` | Cycle Category / Game Pack (`ALL 57` / `ACTION ARENA` / `SURVIVAL & DODGE` / `SPORTS & TERRITORY` / `REFLEX & TIMING` / `BRAIN & TRIVIA` / `SOCIAL & CREATIVE`) |
 | **Lobby** | `X` | Toggle Chaos Modifiers (`ON` / `OFF`) |
 | **Lobby** | `C` | Remove disconnected `(offline)` players |
 | **Intro / Results** | `Space` | Skip countdown |
@@ -57,38 +57,76 @@ cargo build --release
 
 ---
 
-## All 27 Microgames
+## All 57 Microgames (6 Categories)
 
-### 2D Graphical Arcade Pack (16 Games — Virtual Thumbstick + Action Button)
+### 1. Action Arena (11 Games — Virtual Thumbstick + Action Button)
 1. **Bumper Arena** — Shrinking sumo ring with dash knockback & KOs.
-2. **Meteor Dodge** — Dodge escalating red meteors & grab golden stars.
+2. **Laser Arena** — Top-down cover shooter with 4 solid pillars.
 3. **Bomb Pass** — Hot potato tag with a ticking fuse & speed boost.
-4. **Laser Arena** — Top-down cover shooter with 4 solid pillars.
-5. **King of the Hill** — Territory brawl over a relocating golden Crown Zone (2× solo).
-6. **Snake Arena** — Neon lightcycles leaving solid trails.
-7. **Coin Rush** — Grab coins & ruby gems, or dash into rivals to steal.
-8. **Zombie Tag** — Asymmetric infection chase around cover blocks.
-9. **Laser Sweep** — Sweeping full-span laser walls with gaps & ghost `PHASE!`.
-10. **Brick Brawl** — Multiplayer Breakout/Pong with paddles & ricocheting balls.
-11. **Floor Is Lava** — `5×5` collapsing tile grid with `LEAP!` jump.
-12. **Goal Rush** — Arcade soccer with a sliding golden goal box.
-13. **Vault Heist** — Sweeping searchlights, corner `SAFE` shadow pads, & cyan gems.
-14. **Paint Turf** — Splatoon-style `6×6` turf war with `3×3` `SPLASH!` bursts.
-15. **Gravity Well** — Growing black hole orbital survival + energy orbs.
-16. **Dodgeball** — Pick up loose balls and launch wall-bouncing throws.
+4. **Dodgeball** — Pick up loose balls and launch wall-bouncing throws.
+5. **Brick Brawl** — Multiplayer Breakout/Pong with paddles & ricocheting balls.
+6. **Sword Duel** — Close-quarters arena swordplay with forward lunges & slash arcs.
+7. **Magnet Brawl** — Pulse magnetic push/pull waves to launch rivals out of the ring.
+8. **Payload Push** — Tug-of-war arena: push the heavy payload toward the enemy edge.
+9. **Ice Rink** — Low-friction skating rink with slippery momentum & knockouts.
+10. **Sniper Alley** — Charge a piercing sniper beam with a laser sightline for long-range hits.
+11. **Juggernaut** — One giant juggernaut hunts the arena while rivals dodge and try to topple them.
 
-### Party, Reflex & Brain Pack (11 Games)
-17. **Red Light, Green Light** (`hold`) — Hold on green, release on red (0.45s fair grace).
-18. **Who's Most Likely To** (`vote`) — 40 friendly roast prompts (`assets/prompts.txt`) + animated bar reveal.
-19. **Fake News** (`text` + `vote`) — Write convincing lies for bizarre real trivia, then spot the truth.
-20. **Color Liar** (`buttons`) — 5-round Stroop ink-color speed test.
-21. **Quick Math** (`buttons`) — 5 rapid arithmetic puzzles.
-22. **Memory Flash** (`buttons`) — Simon Says 5-color sequence recall.
-23. **Higher or Lower** (`buttons`) — 5-turn 1–100 risk & streak betting.
-24. **Mind Auction** (`buttons`) — Lowest unique number wins; duplicates cancel out.
-25. **Blind Timer** (`hold`) — Hold and release at the exact target time with no clock.
-26. **Draw & Vote** (`draw` + `vote`) — Multi-color phone sketch canvas + live TV gallery voting.
-27. **Shake Off** (`shake`) — Phone accelerometer frenzy (with tap fallback).
+### 2. Survival & Dodge (12 Games — Virtual Thumbstick + Action Button)
+12. **Meteor Dodge** — Dodge escalating red meteors & grab golden stars.
+13. **Snake Arena** — Neon lightcycles leaving solid trails.
+14. **Zombie Tag** — Asymmetric infection chase around cover blocks.
+15. **Laser Sweep** — Sweeping full-span laser walls with gaps & ghost `PHASE!`.
+16. **Floor Is Lava** — `5×5` collapsing tile grid with `LEAP!` jump.
+17. **Gravity Well** — Growing black hole orbital survival + energy orbs.
+18. **Sawblade Factory** — Bouncing steel sawblades across an industrial arena.
+19. **Poison Fog** — Shrinking toxic cloud forces everyone into a tighter safe zone.
+20. **Crossfire** — Turrets along all four walls fire telegraphed volleys across the arena.
+21. **Quicksand Pit** — Shifting sand pits slow movement and pull players inward unless they dash free.
+22. **Electric Fence** — Live perimeter wires and interior shock pylons pulse on a rhythm.
+23. **Spike Drop** — Overhead shadow warnings telegraph falling ceiling spikes.
+
+### 3. Sports & Territory (11 Games — Virtual Thumbstick + Action Button)
+24. **King of the Hill** — Territory brawl over a relocating golden Crown Zone (2× solo).
+25. **Coin Rush** — Grab coins & ruby gems, or dash into rivals to steal.
+26. **Goal Rush** — Arcade soccer with a sliding golden goal box.
+27. **Vault Heist** — Sweeping searchlights, corner `SAFE` shadow pads, & cyan gems.
+28. **Paint Turf** — Splatoon-style `6×6` turf war with `3×3` `SPLASH!` bursts.
+29. **Hot Zones** — Multiple glowing capture pads activate and rotate across the map.
+30. **Air Hockey** — High-speed puck ricochets; strike with your paddle to score goals.
+31. **Gem Delivery** — Pick up heavy crystals and escort them back to the drop-off vault.
+32. **Checkpoint Race** — Sprint through numbered arena gates in sequence before rivals.
+33. **Bounty Hunter** — A rotating high-value target carries a bounty; tag them to claim the reward.
+34. **Balloon Pop** — Pop floating colored balloons for combos while bumping rivals away.
+
+### 4. Reflex & Timing (11 Games)
+35. **Red Light, Green Light** (`hold`) — Hold on green, release on red (0.45s fair grace).
+36. **Color Liar** (`buttons`) — 5-round Stroop ink-color speed test.
+37. **Memory Flash** (`buttons`) — Simon Says 5-color sequence recall.
+38. **Blind Timer** (`hold`) — Hold and release at the exact target time with no clock.
+39. **Shake Off** (`shake`) — Phone accelerometer frenzy (with tap fallback).
+40. **Quick Draw** (`buttons`) — Wild-west standoff: wait for `FIRE!` and react first without false-starting.
+41. **Button Mash** (`buttons`) — Pure frantic tapping sprint to fill your meter fastest.
+42. **Odd One Out** (`buttons`) — Spot the single mismatched symbol/color among the four choices.
+43. **Simon Reverse** (`buttons`) — Tap the opposite / mirrored color from the TV prompt.
+44. **Rhythm Tap** (`hold`) — Tap in sync with the pulsing beat bar for streak multipliers.
+45. **Don't Blink** (`buttons`) — A brief flash reveals the target; lock in the answer before time runs out.
+
+### 5. Brain & Trivia (7 Games)
+46. **Quick Math** (`buttons`) — 5 rapid arithmetic puzzles.
+47. **Higher or Lower** (`buttons`) — 5-turn 1–100 risk & streak betting.
+48. **Mind Auction** (`buttons`) — Lowest unique number wins; duplicates cancel out.
+49. **True or False** (`buttons`) — Rapid-fire surprising facts and myths.
+50. **Word Scramble** (`buttons`) — Unscramble jumbled party words from 4 options.
+51. **Capital Quiz** (`buttons`) — Match world countries to their capitals under time pressure.
+52. **Majority Rules** (`buttons`) — Pick the option you think most players will choose.
+
+### 6. Social & Creative (5 Games)
+53. **Who's Most Likely To** (`vote`) — 40 friendly roast prompts (`assets/prompts.txt`) + animated bar reveal.
+54. **Fake News** (`text` + `vote`) — Write convincing lies for bizarre real trivia, then spot the truth.
+55. **Draw & Vote** (`draw` + `vote`) — Multi-color phone sketch canvas + live TV gallery voting.
+56. **Minority Rules** (`buttons`) — Pick the rarest choice — the smallest non-empty group scores.
+57. **Acronym Battle** (`text` + `vote`) — Invent the funniest backronym for a random 3-letter prompt, then vote.
 
 ---
 
@@ -103,7 +141,7 @@ src/
 ├── ui.rs          # Couch-readable TV UI (Lobby QR, Intro, Playing, Gallery, 2D Arena, Pause, Final)
 ├── fx.rs          # Trauma screen shake, confetti particles, & floating reaction badges
 ├── sfx.rs         # Pure-Rust synthesized retro sound effects (Bevy Decodable)
-└── games/         # 27 pure-Rust Microgame implementations + adversarial fuzz suite
+└── games/         # 57 pure-Rust Microgame implementations (6 categories) + adversarial fuzz suite
 assets/
 ├── phone.html     # Self-contained mobile web controller (embedded via include_str!)
 └── prompts.txt    # 40 customizable "Who's Most Likely To" prompts

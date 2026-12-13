@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
-use crate::games::MicrogameKind;
+use crate::games::{GameCategory, MicrogameKind};
 use crate::net::DEFAULT_PORT;
 use crate::state::{DEFAULT_ROUNDS, Player};
 
@@ -15,61 +15,48 @@ use crate::state::{DEFAULT_ROUNDS, Player};
 pub enum GamePack {
     #[default]
     All,
-    Arcade2d,
-    PartyAndBrain,
+    ActionArena,
+    SurvivalDodge,
+    SportsTerritory,
+    ReflexTiming,
+    BrainTrivia,
+    SocialCreative,
 }
 
 impl GamePack {
     pub fn next(self) -> Self {
         match self {
-            Self::All => Self::Arcade2d,
-            Self::Arcade2d => Self::PartyAndBrain,
-            Self::PartyAndBrain => Self::All,
+            Self::All => Self::ActionArena,
+            Self::ActionArena => Self::SurvivalDodge,
+            Self::SurvivalDodge => Self::SportsTerritory,
+            Self::SportsTerritory => Self::ReflexTiming,
+            Self::ReflexTiming => Self::BrainTrivia,
+            Self::BrainTrivia => Self::SocialCreative,
+            Self::SocialCreative => Self::All,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 27 GAMES",
-            Self::Arcade2d => "2D ARCADE ONLY (16)",
-            Self::PartyAndBrain => "PARTY & BRAIN ONLY (11)",
+            Self::All => "ALL 57 GAMES",
+            Self::ActionArena => "ACTION ARENA (11)",
+            Self::SurvivalDodge => "SURVIVAL & DODGE (12)",
+            Self::SportsTerritory => "SPORTS & TERRITORY (11)",
+            Self::ReflexTiming => "REFLEX & TIMING (11)",
+            Self::BrainTrivia => "BRAIN & TRIVIA (7)",
+            Self::SocialCreative => "SOCIAL & CREATIVE (5)",
         }
     }
 
     pub fn kinds(self) -> Vec<MicrogameKind> {
         match self {
             Self::All => MicrogameKind::all(),
-            Self::Arcade2d => vec![
-                MicrogameKind::BumperArena,
-                MicrogameKind::MeteorDodge,
-                MicrogameKind::BombPass,
-                MicrogameKind::LaserArena,
-                MicrogameKind::KingHill,
-                MicrogameKind::TronArena,
-                MicrogameKind::CoinRush,
-                MicrogameKind::ZombieTag,
-                MicrogameKind::LaserSweep,
-                MicrogameKind::BrickBrawl,
-                MicrogameKind::LavaTiles,
-                MicrogameKind::GoalRush,
-                MicrogameKind::SpotlightStealth,
-                MicrogameKind::PaintTurf,
-                MicrogameKind::BlackHole,
-                MicrogameKind::Dodgeball,
-            ],
-            Self::PartyAndBrain => vec![
-                MicrogameKind::RedLight,
-                MicrogameKind::MostLikely,
-                MicrogameKind::FakeNews,
-                MicrogameKind::ColorLiar,
-                MicrogameKind::QuickMath,
-                MicrogameKind::MemoryFlash,
-                MicrogameKind::HigherLower,
-                MicrogameKind::UniqueBid,
-                MicrogameKind::BlindTimer,
-                MicrogameKind::DrawVote,
-                MicrogameKind::ShakeOff,
-            ],
+            Self::ActionArena => MicrogameKind::by_category(GameCategory::ActionArena),
+            Self::SurvivalDodge => MicrogameKind::by_category(GameCategory::SurvivalDodge),
+            Self::SportsTerritory => MicrogameKind::by_category(GameCategory::SportsTerritory),
+            Self::ReflexTiming => MicrogameKind::by_category(GameCategory::ReflexTiming),
+            Self::BrainTrivia => MicrogameKind::by_category(GameCategory::BrainTrivia),
+            Self::SocialCreative => MicrogameKind::by_category(GameCategory::SocialCreative),
         }
     }
 }
@@ -230,11 +217,11 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
             "-h" | "--help" => {
                 return CliAction::ExitOk(format!(
                     "Party Roulette v{}\n\
-                     Local multiplayer TV + phone party game (27 microgames)\n\n\
+                     Local multiplayer TV + phone party game (57 microgames across 6 categories)\n\n\
                      USAGE:\n  party-roulette [OPTIONS]\n\n\
                      OPTIONS:\n  \
                      -p, --port <PORT>     Preferred HTTP/WebSocket port (default: {DEFAULT_PORT})\n  \
-                     -r, --rounds <N>      Rounds per match (1..=27)\n  \
+                     -r, --rounds <N>      Rounds per match (1..=57)\n  \
                      -w, --windowed        Start in windowed mode instead of borderless fullscreen\n  \
                      -m, --muted           Start with sound effects muted\n  \
                      -V, --version         Print version and exit\n  \
@@ -298,12 +285,16 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_27_games() {
+    fn game_packs_cover_all_57_games() {
         let all = GamePack::All.kinds();
-        let arcade = GamePack::Arcade2d.kinds();
-        let party = GamePack::PartyAndBrain.kinds();
-        assert_eq!(all.len(), 27);
-        assert_eq!(arcade.len() + party.len(), all.len());
+        let sum = GamePack::ActionArena.kinds().len()
+            + GamePack::SurvivalDodge.kinds().len()
+            + GamePack::SportsTerritory.kinds().len()
+            + GamePack::ReflexTiming.kinds().len()
+            + GamePack::BrainTrivia.kinds().len()
+            + GamePack::SocialCreative.kinds().len();
+        assert_eq!(all.len(), 57);
+        assert_eq!(sum, all.len());
     }
 
     #[test]
