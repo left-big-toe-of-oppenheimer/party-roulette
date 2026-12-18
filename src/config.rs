@@ -26,6 +26,7 @@ pub enum GamePack {
     KitchenFactory,
     OneVsAll,
     SensorRealWorld,
+    AsymmetricDeduction,
 }
 
 impl GamePack {
@@ -42,13 +43,14 @@ impl GamePack {
             Self::PiratesBuilding => Self::KitchenFactory,
             Self::KitchenFactory => Self::OneVsAll,
             Self::OneVsAll => Self::SensorRealWorld,
-            Self::SensorRealWorld => Self::All,
+            Self::SensorRealWorld => Self::AsymmetricDeduction,
+            Self::AsymmetricDeduction => Self::All,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 113 GAMES",
+            Self::All => "ALL 119 GAMES",
             Self::ActionArena => "ACTION ARENA (19)",
             Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
             Self::SportsTerritory => "SPORTS & TERRITORY (18)",
@@ -60,6 +62,7 @@ impl GamePack {
             Self::KitchenFactory => "KITCHEN & FACTORY (4)",
             Self::OneVsAll => "1-VS-ALL BOSSES (4)",
             Self::SensorRealWorld => "REAL-WORLD & SENSORS (10)",
+            Self::AsymmetricDeduction => "ASYMMETRIC & DEDUCTION (6)",
         }
     }
 
@@ -77,6 +80,9 @@ impl GamePack {
             Self::KitchenFactory => MicrogameKind::by_category(GameCategory::KitchenFactory),
             Self::OneVsAll => MicrogameKind::by_category(GameCategory::OneVsAll),
             Self::SensorRealWorld => MicrogameKind::by_category(GameCategory::SensorRealWorld),
+            Self::AsymmetricDeduction => {
+                MicrogameKind::by_category(GameCategory::AsymmetricDeduction)
+            }
         }
     }
 }
@@ -380,12 +386,12 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
             "-h" | "--help" => {
                 return CliAction::ExitOk(format!(
                     "Party Roulette v{}\n\
-                     Local multiplayer TV + phone party game (113 microgames across 11 categories)\n\n\
+                     Local multiplayer TV + phone party game (119 microgames across 12 categories)\n\n\
                      USAGE:\n  party-roulette [OPTIONS]\n\n\
                      OPTIONS:\n  \
                      -p, --port <PORT>     Preferred HTTP/HTTPS port (default: {DEFAULT_PORT})\n  \
                      --https               Serve over self-signed HTTPS (enables phone Camera/Mic/Gyro on LAN WiFi)\n  \
-                     -r, --rounds <N>      Rounds per match (1..=113)\n  \
+                     -r, --rounds <N>      Rounds per match (1..=119)\n  \
                      -w, --windowed        Start in windowed mode instead of borderless fullscreen\n  \
                      -m, --muted           Start with sound effects muted\n  \
                      -V, --version         Print version and exit\n  \
@@ -450,7 +456,7 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_113_games() {
+    fn game_packs_cover_all_119_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
@@ -462,8 +468,9 @@ mod tests {
             + GamePack::PiratesBuilding.kinds().len()
             + GamePack::KitchenFactory.kinds().len()
             + GamePack::OneVsAll.kinds().len()
-            + GamePack::SensorRealWorld.kinds().len();
-        assert_eq!(all.len(), 113);
+            + GamePack::SensorRealWorld.kinds().len()
+            + GamePack::AsymmetricDeduction.kinds().len();
+        assert_eq!(all.len(), 119);
         assert_eq!(sum, all.len());
     }
 

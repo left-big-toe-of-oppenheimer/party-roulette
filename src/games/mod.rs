@@ -21,6 +21,7 @@ pub mod memory_flash;
 pub mod meteor_dodge;
 pub mod most_likely;
 pub mod pack_action;
+pub mod pack_asymmetric;
 pub mod pack_brain;
 pub mod pack_heist_pirate;
 pub mod pack_kitchen_boss;
@@ -87,6 +88,7 @@ pub enum GameCategory {
     KitchenFactory,
     OneVsAll,
     SensorRealWorld,
+    AsymmetricDeduction,
 }
 
 impl GameCategory {
@@ -103,6 +105,7 @@ impl GameCategory {
             Self::KitchenFactory => "KITCHEN & FACTORY",
             Self::OneVsAll => "1-VS-ALL BOSSES",
             Self::SensorRealWorld => "REAL-WORLD & SENSORS",
+            Self::AsymmetricDeduction => "ASYMMETRIC & DEDUCTION",
         }
     }
 }
@@ -323,6 +326,13 @@ pub enum MicrogameKind {
     PitchHero,
     CompassDuel,
     MotionNinja,
+    // --- Asymmetric & Social Deduction (6) ---
+    UndercoverSpy,
+    DefusalManual,
+    WavelengthSync,
+    MafiaNight,
+    SecretTarget,
+    BribeVault,
 }
 
 impl MicrogameKind {
@@ -441,6 +451,12 @@ impl MicrogameKind {
             Self::PitchHero,
             Self::CompassDuel,
             Self::MotionNinja,
+            Self::UndercoverSpy,
+            Self::DefusalManual,
+            Self::WavelengthSync,
+            Self::MafiaNight,
+            Self::SecretTarget,
+            Self::BribeVault,
         ]
     }
 
@@ -576,6 +592,13 @@ impl MicrogameKind {
             | Self::PitchHero
             | Self::CompassDuel
             | Self::MotionNinja => GameCategory::SensorRealWorld,
+
+            Self::UndercoverSpy
+            | Self::DefusalManual
+            | Self::WavelengthSync
+            | Self::MafiaNight
+            | Self::SecretTarget
+            | Self::BribeVault => GameCategory::AsymmetricDeduction,
         }
     }
 
@@ -694,6 +717,12 @@ impl MicrogameKind {
             Self::PitchHero => "HUM THE NOTE",
             Self::CompassDuel => "COMPASS DUEL",
             Self::MotionNinja => "MOTION NINJA",
+            Self::UndercoverSpy => "UNDERCOVER SPY",
+            Self::DefusalManual => "CO-OP: BOMB MANUAL",
+            Self::WavelengthSync => "MIND MELD",
+            Self::MafiaNight => "MIDNIGHT MAFIA",
+            Self::SecretTarget => "ASSASSIN RING",
+            Self::BribeVault => "BRIBE OR BETRAY",
         }
     }
 
@@ -812,6 +841,12 @@ impl MicrogameKind {
             Self::PitchHero => "MIC! Hum LOW, MID, or HIGH to fly through golden music notes (+30)!",
             Self::CompassDuel => "COMPASS! Spin in place to aim at the target bearing & tap LOCK!",
             Self::MotionNinja => "MOTION! Swing or swipe your phone at peak G-force on every STRIKE cue!",
+            Self::UndercoverSpy => "Everyone gets a secret location except 1 SPY! Write clues & vote them out!",
+            Self::DefusalManual => "CO-OP! Experts read secret manual rules on phones & shout the safe wire to Defuser!",
+            Self::WavelengthSync => "1 Psychic writes a clue for a hidden spectrum zone — everyone guesses the band!",
+            Self::MafiaNight => "Night & Day Mafia! Mafia steals, Detective checks a suspect, town votes to arrest!",
+            Self::SecretTarget => "Check your phone for your SECRET CONTRACT target & tag them in the arena (+75)!",
+            Self::BribeVault => "3 rounds of Split, Steal, or Shield — share gold, betray solo, or trap thieves!",
         }
     }
 
@@ -930,6 +965,12 @@ impl MicrogameKind {
             Self::PitchHero => Box::new(pack_sensors::PitchHero::new()),
             Self::CompassDuel => Box::new(pack_sensors::CompassDuel::new()),
             Self::MotionNinja => Box::new(pack_sensors::MotionNinja::new()),
+            Self::UndercoverSpy => Box::new(pack_asymmetric::UndercoverSpy::new()),
+            Self::DefusalManual => Box::new(pack_asymmetric::DefusalManual::new()),
+            Self::WavelengthSync => Box::new(pack_asymmetric::WavelengthSync::new()),
+            Self::MafiaNight => Box::new(pack_asymmetric::MafiaNight::new()),
+            Self::SecretTarget => Box::new(pack_asymmetric::SecretTarget::new()),
+            Self::BribeVault => Box::new(pack_asymmetric::BribeVault::new()),
         }
     }
 }
@@ -1013,9 +1054,9 @@ mod tests {
     }
 
     #[test]
-    fn all_113_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_119_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 113);
+        assert_eq!(all.len(), 119);
 
         let adversarial = [
             json!({}),
@@ -1069,7 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn all_113_games_timing_and_score_balance_audit() {
+    fn all_119_games_timing_and_score_balance_audit() {
         use crate::bots::BotController;
         use crate::config::BotSkill;
         use crate::state::{ChaosModifier, Players};

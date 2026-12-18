@@ -71,7 +71,8 @@ impl ChaosModifier {
             }
             GameCategory::BrainTrivia
             | GameCategory::SocialCreative
-            | GameCategory::SensorRealWorld => {}
+            | GameCategory::SensorRealWorld
+            | GameCategory::AsymmetricDeduction => {}
         }
 
         pool.choose(&mut rng).copied().unwrap_or(Self::None)

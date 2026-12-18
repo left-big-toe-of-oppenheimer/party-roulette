@@ -352,6 +352,7 @@ fn step_arena_bot(
                     MicrogameKind::PirateBroadsides
                         | MicrogameKind::BossRaid
                         | MicrogameKind::KrakenAttack
+                        | MicrogameKind::SecretTarget
                 );
             let is_survival = matches!(kind.category(), GameCategory::SurvivalDodge);
 
