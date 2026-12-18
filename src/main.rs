@@ -3,6 +3,7 @@
 mod bots;
 mod config;
 mod fx;
+mod graphics;
 mod games;
 mod net;
 mod sfx;
@@ -28,9 +29,10 @@ fn main() {
         return;
     }
 
-    let (channels, bound_port) = net::start_server(settings.port);
+    let (channels, bound_port, https_active) =
+        net::start_server_with_tls(settings.port, settings.https);
     let url = match bound_port {
-        Some(port) => net::join_url(port),
+        Some(port) => net::join_url_scheme(port, https_active),
         None => "NETWORK ERROR: Could not bind any port (8080-8095)".to_string(),
     };
     let prompts = PromptBank::load();
@@ -62,6 +64,7 @@ fn main() {
         }),
         ..default()
     }));
+    app.add_plugins(graphics::ArenaGraphicsPlugin);
     sfx::register_sfx(&mut app);
     app.insert_resource(ClearColor(Color::srgb(0.07, 0.07, 0.12)))
         .insert_resource(channels)
@@ -252,6 +255,9 @@ fn drain_net_events(
                 {
                     game.on_player_leave(&id, &mut outbox);
                 }
+            }
+            NetEvent::SensorCaps { id, caps } => {
+                players.update_sensors(&id, caps);
             }
             NetEvent::Input { id, json } => {
                 if let Some(em) = json.get("emote").and_then(|v| v.as_str()) {

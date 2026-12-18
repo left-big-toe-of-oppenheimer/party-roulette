@@ -2,12 +2,14 @@
 name = "party-roulette"
 version = "1.0.0"
 edition = "2024"
-description = "Local multiplayer TV + phone party game platform with 27 microgames, zero phone app install."
+description = "Local multiplayer TV + phone party game platform with 109 microgames, real-world phone sensors, zero phone app install."
 license = "MIT"
 
 [dependencies]
 bevy = "=0.20.1"
 axum = { version = "=0.8.9", features = ["ws"] }
+axum-server = { version = "=0.9.2", features = ["tls-rustls-ring"] }
+rcgen = "=0.14.12"
 tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
 crossbeam-channel = "=0.5.17"
 serde = { version = "1", features = ["derive"] }

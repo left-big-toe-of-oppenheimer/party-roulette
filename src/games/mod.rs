@@ -27,6 +27,7 @@ pub mod pack_kitchen_boss;
 pub mod pack_physics;
 pub mod pack_physics2;
 pub mod pack_reflex;
+pub mod pack_sensors;
 pub mod pack_sports;
 pub mod pack_survival;
 pub mod pack_themes;
@@ -85,6 +86,7 @@ pub enum GameCategory {
     PiratesBuilding,
     KitchenFactory,
     OneVsAll,
+    SensorRealWorld,
 }
 
 impl GameCategory {
@@ -100,6 +102,7 @@ impl GameCategory {
             Self::PiratesBuilding => "PIRATES & BUILDING",
             Self::KitchenFactory => "KITCHEN & FACTORY",
             Self::OneVsAll => "1-VS-ALL BOSSES",
+            Self::SensorRealWorld => "REAL-WORLD & SENSORS",
         }
     }
 }
@@ -309,6 +312,13 @@ pub enum MicrogameKind {
     GhostMansion,
     SecretSaboteur,
     PuppetMaster,
+    // --- Real-World & Sensors (6) ---
+    ColorHunter,
+    LightHunter,
+    ScreamMeter,
+    TiltLabyrinth,
+    StatueFreeze,
+    PhotoScavenger,
 }
 
 impl MicrogameKind {
@@ -417,6 +427,12 @@ impl MicrogameKind {
             Self::GhostMansion,
             Self::SecretSaboteur,
             Self::PuppetMaster,
+            Self::ColorHunter,
+            Self::LightHunter,
+            Self::ScreamMeter,
+            Self::TiltLabyrinth,
+            Self::StatueFreeze,
+            Self::PhotoScavenger,
         ]
     }
 
@@ -541,6 +557,13 @@ impl MicrogameKind {
             | Self::GhostMansion
             | Self::SecretSaboteur
             | Self::PuppetMaster => GameCategory::OneVsAll,
+
+            Self::ColorHunter
+            | Self::LightHunter
+            | Self::ScreamMeter
+            | Self::TiltLabyrinth
+            | Self::StatueFreeze
+            | Self::PhotoScavenger => GameCategory::SensorRealWorld,
         }
     }
 
@@ -649,6 +672,12 @@ impl MicrogameKind {
             Self::GhostMansion => "1vALL: GHOST MANSION",
             Self::SecretSaboteur => "1vALL: SECRET SABOTEUR",
             Self::PuppetMaster => "1vALL: PUPPET MASTER",
+            Self::ColorHunter => "COLOR HUNTER",
+            Self::LightHunter => "LIGHT & SHADOW",
+            Self::ScreamMeter => "SCREAM METER",
+            Self::TiltLabyrinth => "TILT LABYRINTH",
+            Self::StatueFreeze => "STATUE FREEZE",
+            Self::PhotoScavenger => "PHOTO SCAVENGER",
         }
     }
 
@@ -757,6 +786,12 @@ impl MicrogameKind {
             Self::GhostMansion => "1vALL! Ghost vanishes in the dark — Explorers tap FLASH! to zap (+45)!",
             Self::SecretSaboteur => "Check your phone for your secret role! Crew repairs, Saboteur breaks!",
             Self::PuppetMaster => "1vALL! Master triggers sweeping laser TRAP! — Runners grab gold coins!",
+            Self::ColorHunter => "CAMERA! Point your phone at something RED, GREEN, BLUE, YELLOW, or WHITE!",
+            Self::LightHunter => "CAMERA! Aim at a bright lamp or cover your lens for PITCH BLACK!",
+            Self::ScreamMeter => "MIC! Match your voice volume to WHISPER, TALK, ROAR, or SILENT!",
+            Self::TiltLabyrinth => "GYRO! Tilt your phone to roll your marble around pits & grab gold stars!",
+            Self::StatueFreeze => "MOTION! Strike the pose & FREEZE rock-solid — micro-shakes crack you!",
+            Self::PhotoScavenger => "CAMERA! Snap a real-world photo for the prompt, then vote on the TV!",
         }
     }
 
@@ -865,8 +900,26 @@ impl MicrogameKind {
             Self::GhostMansion => Box::new(pack_kitchen_boss::GhostMansion::new()),
             Self::SecretSaboteur => Box::new(pack_kitchen_boss::SecretSaboteur::new()),
             Self::PuppetMaster => Box::new(pack_kitchen_boss::PuppetMaster::new()),
+            Self::ColorHunter => Box::new(pack_sensors::ColorHunter::new()),
+            Self::LightHunter => Box::new(pack_sensors::LightHunter::new()),
+            Self::ScreamMeter => Box::new(pack_sensors::ScreamMeter::new()),
+            Self::TiltLabyrinth => Box::new(pack_sensors::TiltLabyrinth::new()),
+            Self::StatueFreeze => Box::new(pack_sensors::StatueFreeze::new()),
+            Self::PhotoScavenger => Box::new(pack_sensors::PhotoScavenger::new()),
         }
     }
+}
+
+/// Typed GPU presentation signal. These values describe simulation state; shaders never own rules.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum ArenaVisualCue {
+    #[default]
+    None,
+    ShrinkingRing { radius: f32 },
+    Heat { source: (f32, f32), warning_strength: f32 },
+    Ink { coverage: f32 },
+    SecurityScan { source: (f32, f32), activity: f32 },
+    BossEnergy { center: (f32, f32), health_ratio: f32 },
 }
 
 pub trait Microgame: Send + Sync {
@@ -884,6 +937,9 @@ pub trait Microgame: Send + Sync {
     }
     fn bot_hint(&self) -> BotHint {
         BotHint::None
+    }
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        ArenaVisualCue::None
     }
     fn tv_view(&self, players: &[PlayerSnapshot]) -> TvView;
 }
@@ -929,9 +985,9 @@ mod tests {
     }
 
     #[test]
-    fn all_103_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_109_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 103);
+        assert_eq!(all.len(), 109);
 
         let adversarial = [
             json!({}),
@@ -946,6 +1002,8 @@ mod tests {
             json!({"text": "A".repeat(200)}),
             json!({"drawing": "not_a_data_url"}),
             json!({"drawing": "data:image/png;base64,!!!invalid!!!"}),
+            json!({"h": -9999.0, "s": 99.0, "v": -5.0}),
+            json!({"luma": -50.0, "db": 999.0, "motion": -10.0}),
         ];
 
         for kind in all {
@@ -983,7 +1041,7 @@ mod tests {
     }
 
     #[test]
-    fn all_103_games_timing_and_score_balance_audit() {
+    fn all_109_games_timing_and_score_balance_audit() {
         use crate::bots::BotController;
         use crate::config::BotSkill;
         use crate::state::{ChaosModifier, Players};

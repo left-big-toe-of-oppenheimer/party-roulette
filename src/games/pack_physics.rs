@@ -745,7 +745,7 @@ impl Microgame for OrbitalSlingshot {
                 }
             }
             for star in &mut self.stars {
-                if (p.x - star.0).powi(2) + (p.y - star.1).powi(2) <= 0.062_f32.powi(2) {
+                if (p.x - star.0).powi(2) + (p.y - star.1).powi(2) <= 0.072_f32.powi(2) {
                     p.pts = (p.pts + 25).min(250);
                     *star = Self::spawn_star();
                 }
@@ -778,7 +778,7 @@ impl Microgame for OrbitalSlingshot {
                 y: sy,
                 radius: 0.022,
                 rgb: (0.98, 0.85, 0.14),
-                label: None,
+                label: Some("*".to_string()),
                 is_circle: true,
                 border_rgb: Some((1.0, 1.0, 1.0)),
             });

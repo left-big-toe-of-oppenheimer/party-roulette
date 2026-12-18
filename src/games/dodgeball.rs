@@ -280,7 +280,7 @@ impl Microgame for Dodgeball {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), (p.hits as i32) * 50))
+            .map(|p| (p.id.clone(), ((p.hits as i32) * 50).min(240)))
             .collect()
     }
 

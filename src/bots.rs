@@ -234,7 +234,7 @@ impl BotController {
                 .unwrap_or(default_mode.as_str());
 
             let maybe_input: Option<Value> = match mode {
-                "pad" => {
+                "pad" | "gyro_tilt" => {
                     if let Some(arena) = &view.arena {
                         step_arena_bot(brain, dt, kind, skill, &bot_name, snapshots, arena)
                     } else {
@@ -246,7 +246,10 @@ impl BotController {
                 "shake" => step_shake_bot(brain, dt, skill),
                 "vote" => step_vote_bot(brain, dt, skill, &bot_id, active_msg.as_ref()),
                 "text" => step_text_bot(brain, dt, kind, &view.headline, &view.subtext),
-                "draw" => step_draw_bot(brain, dt, bot_rgb),
+                "draw" | "camera_snap" => step_draw_bot(brain, dt, bot_rgb),
+                "camera_color" | "camera_luma" | "mic_meter" | "stillness" => {
+                    step_sensor_bot(brain, dt, mode, skill, active_msg.as_ref())
+                }
                 _ => None,
             };
 
@@ -1009,6 +1012,69 @@ fn step_draw_bot(brain: &mut BotBrain, dt: f32, rgb: (f32, f32, f32)) -> Option<
     brain.submitted_draw = true;
     let data_url = make_tiny_bot_png_data_url(rgb);
     Some(json!({ "drawing": data_url }))
+}
+
+fn step_sensor_bot(
+    brain: &mut BotBrain,
+    dt: f32,
+    mode: &str,
+    skill: BotSkill,
+    msg: Option<&ServerMsg>,
+) -> Option<Value> {
+    brain.send_cd -= dt;
+    if brain.send_cd > 0.0 {
+        return None;
+    }
+    brain.send_cd = 0.10;
+    let target = msg.and_then(|m| m.target.as_deref()).unwrap_or("");
+    let mut rng = rand::rng();
+    let acc = skill.accuracy();
+
+    match mode {
+        "camera_color" => {
+            if rng.random_bool(acc * 0.65) {
+                let (h, s, v) = match target {
+                    "RED" => (4.0, 0.78, 0.68),
+                    "GREEN" => (122.0, 0.72, 0.64),
+                    "BLUE" => (220.0, 0.76, 0.66),
+                    "YELLOW" => (54.0, 0.80, 0.82),
+                    "WHITE" => (0.0, 0.06, 0.92),
+                    _ => (120.0, 0.70, 0.65),
+                };
+                Some(json!({ "h": h, "s": s, "v": v }))
+            } else {
+                Some(json!({ "h": rng.random_range(0.0..360.0), "s": 0.45, "v": 0.45 }))
+            }
+        }
+        "camera_luma" => {
+            let luma = if rng.random_bool(acc * 0.75) {
+                if target == "BRIGHT" { 0.86 } else { 0.10 }
+            } else {
+                0.48
+            };
+            Some(json!({ "luma": luma }))
+        }
+        "mic_meter" => {
+            let tgt: f32 = target.parse().unwrap_or(0.50);
+            let jitter = (1.0 - acc as f32) * 0.28;
+            let db = (tgt + rng.random_range(-jitter..=jitter)).clamp(0.0, 1.0);
+            Some(json!({ "db": db }))
+        }
+        "stillness" => {
+            let motion = if target == "FREEZE" {
+                let slip_chance = (1.0 - acc) * 0.08;
+                if rng.random_bool(slip_chance) {
+                    0.38
+                } else {
+                    rng.random_range(0.01..=0.09)
+                }
+            } else {
+                rng.random_range(0.15..=0.45)
+            };
+            Some(json!({ "motion": motion }))
+        }
+        _ => None,
+    }
 }
 
 /// Builds a tiny valid 8x8 colored geometric doodle PNG (pure Rust, zero extra crates)

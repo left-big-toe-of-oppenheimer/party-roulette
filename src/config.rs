@@ -25,6 +25,7 @@ pub enum GamePack {
     PiratesBuilding,
     KitchenFactory,
     OneVsAll,
+    SensorRealWorld,
 }
 
 impl GamePack {
@@ -40,13 +41,14 @@ impl GamePack {
             Self::HeistCoop => Self::PiratesBuilding,
             Self::PiratesBuilding => Self::KitchenFactory,
             Self::KitchenFactory => Self::OneVsAll,
-            Self::OneVsAll => Self::All,
+            Self::OneVsAll => Self::SensorRealWorld,
+            Self::SensorRealWorld => Self::All,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 103 GAMES",
+            Self::All => "ALL 109 GAMES",
             Self::ActionArena => "ACTION ARENA (19)",
             Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
             Self::SportsTerritory => "SPORTS & TERRITORY (18)",
@@ -57,6 +59,7 @@ impl GamePack {
             Self::PiratesBuilding => "PIRATES & BUILDING (7)",
             Self::KitchenFactory => "KITCHEN & FACTORY (4)",
             Self::OneVsAll => "1-VS-ALL BOSSES (4)",
+            Self::SensorRealWorld => "REAL-WORLD & SENSORS (6)",
         }
     }
 
@@ -73,6 +76,7 @@ impl GamePack {
             Self::PiratesBuilding => MicrogameKind::by_category(GameCategory::PiratesBuilding),
             Self::KitchenFactory => MicrogameKind::by_category(GameCategory::KitchenFactory),
             Self::OneVsAll => MicrogameKind::by_category(GameCategory::OneVsAll),
+            Self::SensorRealWorld => MicrogameKind::by_category(GameCategory::SensorRealWorld),
         }
     }
 }
@@ -203,6 +207,7 @@ pub struct AppSettings {
     pub chaos_enabled: bool,
     pub game_pack: GamePack,
     pub windowed: bool,
+    pub https: bool,
     pub port: u16,
     pub bot_count: usize,
     pub bot_skill: BotSkill,
@@ -220,6 +225,7 @@ impl Default for AppSettings {
             chaos_enabled: true,
             game_pack: GamePack::All,
             windowed: false,
+            https: false,
             port: DEFAULT_PORT,
             bot_count: 0,
             bot_skill: BotSkill::Medium,
@@ -362,6 +368,11 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
     {
         settings.port = p;
     }
+    if let Ok(env_https) = std::env::var("PARTY_ROULETTE_HTTPS")
+        && (env_https == "1" || env_https.eq_ignore_ascii_case("true"))
+    {
+        settings.https = true;
+    }
 
     let mut i = 1;
     while i < args.len() {
@@ -369,11 +380,12 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
             "-h" | "--help" => {
                 return CliAction::ExitOk(format!(
                     "Party Roulette v{}\n\
-                     Local multiplayer TV + phone party game (57 microgames across 6 categories)\n\n\
+                     Local multiplayer TV + phone party game (109 microgames across 11 categories)\n\n\
                      USAGE:\n  party-roulette [OPTIONS]\n\n\
                      OPTIONS:\n  \
-                     -p, --port <PORT>     Preferred HTTP/WebSocket port (default: {DEFAULT_PORT})\n  \
-                     -r, --rounds <N>      Rounds per match (1..=57)\n  \
+                     -p, --port <PORT>     Preferred HTTP/HTTPS port (default: {DEFAULT_PORT})\n  \
+                     --https               Serve over self-signed HTTPS (enables phone Camera/Mic/Gyro on LAN WiFi)\n  \
+                     -r, --rounds <N>      Rounds per match (1..=109)\n  \
                      -w, --windowed        Start in windowed mode instead of borderless fullscreen\n  \
                      -m, --muted           Start with sound effects muted\n  \
                      -V, --version         Print version and exit\n  \
@@ -388,6 +400,7 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
                 ));
             }
             "-w" | "--windowed" => settings.windowed = true,
+            "--https" => settings.https = true,
             "-m" | "--muted" => settings.muted = true,
             "-p" | "--port" => {
                 if let Some(val) = args.get(i + 1)
@@ -437,7 +450,7 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_103_games() {
+    fn game_packs_cover_all_109_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
@@ -448,8 +461,9 @@ mod tests {
             + GamePack::HeistCoop.kinds().len()
             + GamePack::PiratesBuilding.kinds().len()
             + GamePack::KitchenFactory.kinds().len()
-            + GamePack::OneVsAll.kinds().len();
-        assert_eq!(all.len(), 103);
+            + GamePack::OneVsAll.kinds().len()
+            + GamePack::SensorRealWorld.kinds().len();
+        assert_eq!(all.len(), 109);
         assert_eq!(sum, all.len());
     }
 
@@ -485,6 +499,7 @@ mod tests {
                 color_idx: 0,
                 connected: true,
                 is_bot: false,
+                sensors: crate::net::SensorCaps::default(),
                 total_score: 420,
                 last_round_score: 100,
                 stats: AwardStats::default(),
@@ -495,6 +510,7 @@ mod tests {
                 color_idx: 1,
                 connected: true,
                 is_bot: false,
+                sensors: crate::net::SensorCaps::default(),
                 total_score: 300,
                 last_round_score: 50,
                 stats: AwardStats::default(),

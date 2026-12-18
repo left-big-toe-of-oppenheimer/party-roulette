@@ -478,7 +478,12 @@ pub fn update_lobby_ui(
         for p in &players.list {
             let mut badge_color = palette_color(p.color_idx);
             let label = if p.connected {
-                p.name.clone()
+                let sbadge = p.sensors.badge_str();
+                if sbadge.is_empty() {
+                    p.name.clone()
+                } else {
+                    format!("{} {sbadge}", p.name)
+                }
             } else {
                 badge_color = Color::srgb(0.28, 0.28, 0.34);
                 format!("{} (offline)", p.name)
@@ -1264,7 +1269,7 @@ pub fn spawn_playing_ui(mut commands: Commands, mut img_cache: ResMut<DrawingIma
                 ..default()
             },
             BorderColor::all(Color::srgb(0.28, 0.34, 0.56)),
-            BackgroundColor(Color::srgb(0.05, 0.06, 0.11)),
+            BackgroundColor(Color::NONE),
         ));
 
         // Player bars container
@@ -1288,6 +1293,10 @@ pub struct PlayingFx<'w> {
     img_cache: ResMut<'w, DrawingImageCache>,
     shake: ResMut<'w, ScreenShake>,
     sfx: ResMut<'w, SfxQueue>,
+    time: Res<'w, Time>,
+    arena_surface: Res<'w, crate::graphics::ArenaSurface>,
+    arena_materials: ResMut<'w, Assets<crate::graphics::ArenaSurfaceMaterial>>,
+    bumper_viewport: Res<'w, crate::graphics::BumperArenaViewport>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1384,6 +1393,13 @@ pub fn update_playing_ui(
         return;
     };
     let view = game.tv_view(&players.snapshots());
+    crate::graphics::update_surface_material(
+        game.arena_visual_cue(),
+        &view,
+        fx.time.elapsed_secs(),
+        &fx.arena_surface,
+        &mut fx.arena_materials,
+    );
 
     // Kick screen shake + alert SFX on dramatic banner color changes (e.g. GREEN -> RED, BOMB BLAST).
     if let Some(prev) = fx.img_cache.last_banner_rgb
@@ -1536,7 +1552,7 @@ pub fn update_playing_ui(
         }
     }
 
-    // Render 2D graphical arena (Bumper Arena / Meteor Dodge) when present.
+    // Render the Bumper Arena viewport or 2D arena playfield, with entities layered above.
     if let Ok((arena_entity, mut arena_node, mut arena_bg, children)) = arena_q.single_mut() {
         if let Some(children) = children {
             for child in children.iter() {
@@ -1548,9 +1564,23 @@ pub fn update_playing_ui(
             let (r, g, b) = arena.bg_rgb;
             arena_bg.0 = Color::srgb(r, g, b);
 
+            let surface_material = fx.arena_surface.material.clone();
+            let is_bumper_3d = game.name() == "BUMPER ARENA";
+            let bumper_camera = fx.bumper_viewport.camera;
             commands.entity(arena_entity).with_children(|canvas| {
+                if is_bumper_3d {
+                    if let Some(camera) = bumper_camera {
+                        crate::graphics::spawn_bumper_viewport(canvas, camera);
+                    }
+                    // Transparent shader overlay marks the live safe-zone radius.
+                    crate::graphics::spawn_surface(canvas, &surface_material);
+                } else {
+                    // GPU-authored mechanic surface. Arena shapes remain layered above it.
+                    crate::graphics::spawn_surface(canvas, &surface_material);
+                }
+
                 // Optional shrinking sumo ring
-                if let Some(ring_r) = arena.ring_radius {
+                if !is_bumper_3d && let Some(ring_r) = arena.ring_radius {
                     let (rr, rg, rb) = arena.ring_rgb;
                     let diam = (ring_r * 200.0).clamp(0.0, 100.0);
                     let offset = (50.0 - ring_r * 100.0).clamp(0.0, 50.0);
@@ -1571,7 +1601,8 @@ pub fn update_playing_ui(
                 }
 
                 // 2D rectangular geometry layer (tiles, bricks, laser walls, paddles)
-                for r in &arena.rects {
+                if !is_bumper_3d {
+                    for r in &arena.rects {
                     let left = (r.x - r.w * 0.5) * 100.0;
                     let top = (r.y - r.h * 0.5) * 100.0;
                     let border_px = if r.border_rgb.is_some() { 2.0 } else { 0.0 };
@@ -1606,10 +1637,35 @@ pub fn update_playing_ui(
                                 ));
                             }
                         });
+                    }
                 }
 
                 // Entities (avatars, stars, meteors, warning markers)
                 for e in &arena.entities {
+                    if is_bumper_3d {
+                        if let Some(label) = &e.label {
+                            canvas.spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Percent(e.x * 100.0),
+                                    top: Val::Percent(((e.y - 0.075).max(0.0)) * 100.0),
+                                    padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
+                                    border_radius: BorderRadius::all(Val::Px(6.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.03, 0.04, 0.08, 0.86)),
+                            ))
+                            .with_children(|tag| {
+                                tag.spawn((
+                                    Text::new(label.clone()),
+                                    font_vh(1.8),
+                                    TextColor(Color::WHITE),
+                                ));
+                            });
+                        }
+                        continue;
+                    }
+
                     let diam = e.radius * 200.0;
                     let left = (e.x - e.radius) * 100.0;
                     let top = (e.y - e.radius) * 100.0;

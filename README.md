@@ -134,6 +134,8 @@ cargo build --release
 
 ## Architecture
 
+The arena renderer now combines mechanic-aware GPU surfaces with a first 3D Bumper Arena blockout shown through a UI viewport. The Rust simulations remain authoritative; typed cues drive heat, paint flow, security scans, boss energy, and the shrinking safe-zone ring. See [the shader graphics engine guideline](docs/SHADER_GRAPHICS_ENGINE.md) and [concept art proposals](docs/concept_art_proposals/README.md).
+
 ```text
 src/
 ├── main.rs        # Bevy app setup, CLI/settings bootstrap, pause, & state lifecycle
@@ -143,10 +145,12 @@ src/
 ├── ui.rs          # Couch-readable TV UI (Lobby QR, Intro, Playing, Gallery, 2D Arena, Pause, Final)
 ├── fx.rs          # Trauma screen shake, confetti particles, & floating reaction badges
 ├── sfx.rs         # Pure-Rust synthesized retro sound effects (Bevy Decodable)
+├── graphics.rs    # Mechanic-aware GPU arena materials and visual-state bridge
 └── games/         # 57 pure-Rust Microgame implementations (6 categories) + adversarial fuzz suite
 assets/
 ├── phone.html     # Self-contained mobile web controller (embedded via include_str!)
-└── prompts.txt    # 40 customizable "Who's Most Likely To" prompts
+├── prompts.txt    # 40 customizable "Who's Most Likely To" prompts
+└── shaders/       # WESL assets for procedural arena rendering
 ```
 
 ---

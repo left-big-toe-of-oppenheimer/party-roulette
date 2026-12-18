@@ -95,6 +95,57 @@
   }
   #emoteBar button:active { background: #f1c40f; transform: scale(1.15); }
   #textSubmit { font-size: 30px; padding: 22px; background: #2ecc71; }
+  /* Sensor wizard & real-world sensor controllers */
+  .sensor-card {
+    background: #1f1f30; border-radius: 20px; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .sensor-btn { font-size: 24px; padding: 18px 22px; background: #2ecc71; width: 100%; }
+  .skip-btn { font-size: 18px; padding: 14px; background: #34495e; width: 100%; }
+  .cam-wrap {
+    position: relative; width: min(72vw, 240px); height: min(72vw, 240px);
+    border-radius: 50%; overflow: hidden; border: 4px solid #f1c40f; background: #0c0c14;
+    margin: 0 auto;
+  }
+  .cam-wrap video { width: 100%; height: 100%; object-fit: cover; }
+  .reticle {
+    position: absolute; left: 50%; top: 50%; width: 44px; height: 44px;
+    margin: -22px 0 0 -22px; border: 3px solid #fff; border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.6); pointer-events: none;
+  }
+  .meter-track {
+    width: 100%; height: 34px; border-radius: 17px; background: #232338;
+    overflow: hidden; position: relative; border: 2px solid #444;
+  }
+  .meter-fill { height: 100%; width: 0%; background: #2ecc71; transition: width 0.06s; }
+  .meter-target {
+    position: absolute; top: 0; bottom: 0; background: rgba(46, 204, 113, 0.32);
+    border-left: 3px solid #2ecc71; border-right: 3px solid #2ecc71; pointer-events: none;
+  }
+  .color-pill {
+    font-size: 22px; font-weight: 800; padding: 10px 20px; border-radius: 999px;
+    background: #232338; border: 2px solid #fff; text-align: center;
+  }
+  .fallback-box {
+    width: 100%; background: #1c1c2c; border-radius: 16px; padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .fallback-box input[type=range] { width: 100%; height: 32px; }
+  .tilt-pad {
+    width: 220px; height: 220px; border-radius: 50%; background: #232338;
+    border: 4px solid #f1c40f; position: relative; margin: 0 auto; touch-action: none;
+  }
+  .tilt-dot {
+    position: absolute; left: 50%; top: 50%; width: 48px; height: 48px;
+    margin: -24px 0 0 -24px; border-radius: 50%; background: #3498db; pointer-events: none;
+  }
+  .still-ring {
+    width: 210px; height: 210px; border-radius: 50%; margin: auto;
+    border: 12px solid #2ecc71; display: flex; align-items: center; justify-content: center;
+    font-size: 32px; font-weight: 800; background: #1d2b24; touch-action: none;
+  }
+  .still-ring.warn { border-color: #e74c3c; background: #381c20; }
+  #sensorSetupBtn { font-size: 16px; padding: 10px 16px; background: #2b2b42; align-self: center; }
 </style>
 </head>
 <body>
@@ -111,6 +162,7 @@
 <!-- WAIT -->
 <div id="s-wait" class="screen">
   <div id="waitText" class="msg">Look at the TV!</div>
+  <button id="sensorSetupBtn">Sensors Check</button>
   <div id="emoteBar">
     <button data-emote="🔥">🔥</button>
     <button data-emote="😂">😂</button>
@@ -118,6 +170,18 @@
     <button data-emote="😱">😱</button>
     <button data-emote="💀">💀</button>
   </div>
+</div>
+
+<!-- SENSOR WIZARD (3 mini-steps: Motion -> Camera -> Mic) -->
+<div id="s-sensor-wizard" class="screen">
+  <div id="wizStepTitle" class="prompt" style="font-size:26px;font-weight:800">Sensor Setup (1/3)</div>
+  <div class="sensor-card" style="flex:1;justify-content:center">
+    <div id="wizDesc" class="prompt">Enable phone sensors for real-world games (Camera, Mic & Tilt)!</div>
+    <div id="wizPreview" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:10px"></div>
+    <div id="wizStatus" style="font-size:15px;opacity:.78;text-align:center"></div>
+  </div>
+  <button id="wizAllowBtn" class="sensor-btn">ALLOW &amp; TEST</button>
+  <button id="wizSkipBtn" class="skip-btn">Skip (Use Touch Fallback)</button>
 </div>
 
 <!-- HOLD -->
@@ -175,6 +239,84 @@
   <button id="textSubmit">SUBMIT</button>
 </div>
 
+<!-- CAMERA COLOR HUNTER -->
+<div id="s-camera_color" class="screen">
+  <div id="camColorText" class="prompt"></div>
+  <div id="camColorCamBox" class="cam-wrap">
+    <video id="camColorVideo" autoplay playsinline muted></video>
+    <div class="reticle"></div>
+  </div>
+  <div id="camColorPill" class="color-pill">Scanning...</div>
+  <div id="camColorFallback" class="fallback-box" style="display:none">
+    <div style="text-align:center;font-size:15px;opacity:.8">Touch Fallback: Tap the matching color!</div>
+    <div class="row">
+      <button data-rgb="0,0.8,0.7" style="background:#e74c3c">RED</button>
+      <button data-rgb="122,0.75,0.65" style="background:#2ecc71">GREEN</button>
+      <button data-rgb="220,0.75,0.7" style="background:#3498db">BLUE</button>
+    </div>
+    <div class="row">
+      <button data-rgb="54,0.8,0.85" style="background:#f1c40f;color:#111">YELLOW</button>
+      <button data-rgb="0,0.05,0.92" style="background:#ecf0f1;color:#111">WHITE</button>
+    </div>
+  </div>
+</div>
+
+<!-- CAMERA LIGHT & SHADOW -->
+<div id="s-camera_luma" class="screen">
+  <div id="camLumaText" class="prompt"></div>
+  <div id="camLumaCamBox" class="cam-wrap">
+    <video id="camLumaVideo" autoplay playsinline muted></video>
+  </div>
+  <div class="meter-track"><div id="camLumaBar" class="meter-fill" style="background:#f1c40f"></div></div>
+  <div id="camLumaFallback" class="fallback-box" style="display:none">
+    <div style="text-align:center;font-size:15px;opacity:.8">Touch Fallback: Hold BRIGHT or DARK!</div>
+    <div class="row">
+      <button id="lumaBrightBtn" style="background:#f1c40f;color:#111;padding:24px">BRIGHT LIGHT</button>
+      <button id="lumaDarkBtn" style="background:#1c1c2e;border:2px solid #888;padding:24px">PITCH BLACK</button>
+    </div>
+  </div>
+</div>
+
+<!-- MIC SCREAM METER -->
+<div id="s-mic_meter" class="screen">
+  <div id="micText" class="prompt"></div>
+  <div class="sensor-card" style="flex:1;justify-content:center;width:100%">
+    <div class="meter-track" style="height:48px">
+      <div id="micTargetBand" class="meter-target"></div>
+      <div id="micFill" class="meter-fill"></div>
+    </div>
+    <div id="micReadout" style="font-size:28px;font-weight:800">0%</div>
+  </div>
+  <div id="micFallback" class="fallback-box" style="display:none">
+    <div style="text-align:center;font-size:15px;opacity:.8">Touch Fallback: Slide to match volume!</div>
+    <input id="micSlider" type="range" min="0" max="100" value="0">
+  </div>
+</div>
+
+<!-- GYRO TILT LABYRINTH -->
+<div id="s-gyro_tilt" class="screen">
+  <div id="tiltText" class="prompt"></div>
+  <div id="tiltPad" class="tilt-pad"><div id="tiltDot" class="tilt-dot"></div></div>
+  <div id="tiltHint" style="font-size:15px;opacity:.75;text-align:center">Tilt your phone (or drag inside the circle!)</div>
+</div>
+
+<!-- STATUE FREEZE -->
+<div id="s-stillness" class="screen">
+  <div id="stillText" class="prompt"></div>
+  <div id="stillRing" class="still-ring">HOLD STILL</div>
+  <div id="stillHint" style="font-size:15px;opacity:.75;text-align:center">Keep phone rock-solid during FREEZE!</div>
+</div>
+
+<!-- PHOTO SCAVENGER -->
+<div id="s-camera_snap" class="screen">
+  <div id="snapText" class="prompt"></div>
+  <div id="snapCamBox" class="cam-wrap" style="border-radius:20px">
+    <video id="snapVideo" autoplay playsinline muted></video>
+  </div>
+  <button id="snapBtn" class="sensor-btn" style="font-size:32px;padding:22px">SNAP PHOTO!</button>
+  <button id="snapFallbackDraw" class="skip-btn" style="display:none">No Camera — Sketch Instead</button>
+</div>
+
 <script>
 (function () {
   "use strict";
@@ -220,6 +362,7 @@
       retryMs = 500;
       setStatus("connected", false);
       send({ type: "join", id: playerId, name: localStorage.getItem("pr_name") || "Player" });
+      sendCaps();
     };
     ws.onmessage = function (ev) {
       var msg;
@@ -245,12 +388,11 @@
     localStorage.setItem("pr_name", name);
     // Request iOS 13+ motion permission inside the tap gesture.
     if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
-      try { DeviceMotionEvent.requestPermission().catch(function () {}); } catch (e) {}
+      try { DeviceMotionEvent.requestPermission().then(function (r) { if (r === "granted") { sensorCaps.motion = true; sendCaps(); } }).catch(function () {}); } catch (e) {}
     }
     if (!joined) { joined = true; connect(); }
     else { send({ type: "join", id: playerId, name: name }); }
-    show("wait");
-    document.getElementById("waitText").textContent = "Joining...";
+    startSensorWizard();
   }
   document.getElementById("joinBtn").addEventListener("click", doJoin);
   nameInput.addEventListener("keydown", function (e) { if (e.key === "Enter") doJoin(); });
@@ -309,7 +451,26 @@
         show("text");
         setTimeout(function () { ti.focus(); }, 60);
         break;
+      case "camera_color":
+        enterCameraColor(text, msg.target || "");
+        break;
+      case "camera_luma":
+        enterCameraLuma(text, msg.target || "");
+        break;
+      case "mic_meter":
+        enterMicMeter(text, msg.target || "0.50");
+        break;
+      case "gyro_tilt":
+        enterGyroTilt(text);
+        break;
+      case "stillness":
+        enterStillness(text, msg.target || "POSE");
+        break;
+      case "camera_snap":
+        enterCameraSnap(text);
+        break;
       default:
+        stopSensorLoop();
         document.getElementById("waitText").textContent = text || "Look at the TV!";
         show("wait");
     }
@@ -568,6 +729,416 @@
   }
   document.getElementById("textSubmit").addEventListener("click", submitText);
   textInput.addEventListener("keydown", function (e) { if (e.key === "Enter") submitText(); });
+
+  // ---------- real-world sensor manager & 3-step wizard ----------
+  var sensorCaps = { camera: false, mic: false, motion: false };
+  var camStream = null;
+  var micStream = null;
+  var micAnalyser = null;
+  var micBuf = null;
+  var sensorTimer = null;
+  var sampleCanvas = document.createElement("canvas");
+  sampleCanvas.width = 24;
+  sampleCanvas.height = 24;
+  var sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+  var snapCanvas = document.createElement("canvas");
+  snapCanvas.width = 96;
+  snapCanvas.height = 96;
+  var snapCtx = snapCanvas.getContext("2d");
+
+  function sendCaps() {
+    send({ type: "caps", camera: sensorCaps.camera, mic: sensorCaps.mic, motion: sensorCaps.motion });
+  }
+  function stopSensorLoop() {
+    if (sensorTimer) { clearInterval(sensorTimer); sensorTimer = null; }
+  }
+
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    var h = 0, s = max === 0 ? 0 : d / max, v = max;
+    if (d !== 0) {
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h = Math.round(h * 60);
+      if (h < 0) h += 360;
+    }
+    return { h: h, s: s, v: v, luma: 0.299 * r + 0.587 * g + 0.114 * b };
+  }
+
+  function classifyHsv(hsv) {
+    if (hsv.s <= 0.22 && hsv.v >= 0.72) return "WHITE";
+    if (hsv.v < 0.20) return "DARK";
+    if (hsv.s >= 0.30 && (hsv.h <= 24 || hsv.h >= 332)) return "RED";
+    if (hsv.s >= 0.26 && hsv.h >= 72 && hsv.h <= 165) return "GREEN";
+    if (hsv.s >= 0.28 && hsv.h >= 185 && hsv.h <= 265) return "BLUE";
+    if (hsv.s >= 0.30 && hsv.h >= 36 && hsv.h <= 72) return "YELLOW";
+    return "SCANNING...";
+  }
+
+  function sampleVideoCenter(videoEl) {
+    if (!videoEl || videoEl.readyState < 2) return null;
+    try {
+      sampleCtx.drawImage(videoEl, 0, 0, 24, 24);
+      var data = sampleCtx.getImageData(8, 8, 8, 8).data;
+      var sr = 0, sg = 0, sb = 0, n = data.length / 4;
+      for (var i = 0; i < data.length; i += 4) {
+        sr += data[i]; sg += data[i + 1]; sb += data[i + 2];
+      }
+      return rgbToHsv(sr / n, sg / n, sb / n);
+    } catch (e) { return null; }
+  }
+
+  function ensureCamera(videoEl, onReady, onFail) {
+    if (camStream) {
+      if (videoEl) { videoEl.srcObject = camStream; videoEl.play().catch(function () {}); }
+      if (onReady) onReady();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (onFail) onFail("Camera requires HTTPS (--https) or a mobile browser.");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 320 }, height: { ideal: 240 } },
+      audio: false
+    }).then(function (stream) {
+      camStream = stream;
+      sensorCaps.camera = true;
+      sendCaps();
+      if (videoEl) { videoEl.srcObject = stream; videoEl.play().catch(function () {}); }
+      if (onReady) onReady();
+    }).catch(function () {
+      if (onFail) onFail("Camera permission skipped — Touch Fallback active!");
+    });
+  }
+
+  function ensureMic(onReady, onFail) {
+    if (micAnalyser) { if (onReady) onReady(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (onFail) onFail("Microphone requires HTTPS (--https).");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (stream) {
+      micStream = stream;
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      var actx = new AudioCtx();
+      var src = actx.createMediaStreamSource(stream);
+      micAnalyser = actx.createAnalyser();
+      micAnalyser.fftSize = 256;
+      src.connect(micAnalyser);
+      micBuf = new Uint8Array(micAnalyser.fftSize);
+      sensorCaps.mic = true;
+      sendCaps();
+      if (onReady) onReady();
+    }).catch(function () {
+      if (onFail) onFail("Microphone skipped — Touch Fallback active!");
+    });
+  }
+
+  function readMicLevel() {
+    if (!micAnalyser || !micBuf) return 0;
+    micAnalyser.getByteTimeDomainData(micBuf);
+    var sum = 0;
+    for (var i = 0; i < micBuf.length; i++) {
+      var d = (micBuf[i] - 128) / 128;
+      sum += d * d;
+    }
+    var rms = Math.sqrt(sum / micBuf.length);
+    return Math.min(1, rms * 3.4);
+  }
+
+  // Live motion / gyro tracking
+  var lastTiltX = 0, lastTiltY = 0;
+  var lastAccelMag = 0;
+  window.addEventListener("deviceorientation", function (e) {
+    if (typeof e.gamma === "number" && typeof e.beta === "number") {
+      sensorCaps.motion = true;
+      lastTiltX = Math.max(-1, Math.min(1, e.gamma / 32));
+      lastTiltY = Math.max(-1, Math.min(1, (e.beta - 35) / 32));
+    }
+  });
+  window.addEventListener("devicemotion", function (e) {
+    var a = e.acceleration || e.accelerationIncludingGravity;
+    if (!a) return;
+    var ax = a.x || 0, ay = a.y || 0, az = a.z || 0;
+    var mag = Math.sqrt(ax * ax + ay * ay + az * az);
+    var delta = e.acceleration ? mag / 12.0 : Math.abs(mag - 9.81) / 10.0;
+    lastAccelMag = Math.max(lastAccelMag * 0.6, Math.min(1.5, delta));
+  });
+
+  // --- 3-Step Progressive Sensor Wizard ---
+  var wizStep = 0;
+  var wizTitle = document.getElementById("wizStepTitle");
+  var wizDesc = document.getElementById("wizDesc");
+  var wizPreview = document.getElementById("wizPreview");
+  var wizStatus = document.getElementById("wizStatus");
+  var wizAllowBtn = document.getElementById("wizAllowBtn");
+  var wizSkipBtn = document.getElementById("wizSkipBtn");
+
+  function renderWizStep() {
+    stopSensorLoop();
+    wizPreview.innerHTML = "";
+    wizStatus.textContent = window.isSecureContext
+      ? ""
+      : "Tip: Start PC with --https for live Camera/Mic on WiFi. Touch fallbacks always work!";
+    if (wizStep === 0) {
+      wizTitle.textContent = "Sensor Setup (1/3): Motion & Tilt";
+      wizDesc.textContent = "Used for Tilt Labyrinth, Statue Freeze & Shake Off.";
+      wizAllowBtn.textContent = "ALLOW MOTION";
+      wizSkipBtn.textContent = "Skip Step";
+    } else if (wizStep === 1) {
+      wizTitle.textContent = "Sensor Setup (2/3): Camera Eye";
+      wizDesc.textContent = "Point at GREEN/RED objects or snap photos! Video stays 100% on your phone.";
+      wizAllowBtn.textContent = "ALLOW CAMERA & TEST";
+      wizSkipBtn.textContent = "Skip Camera";
+    } else if (wizStep === 2) {
+      wizTitle.textContent = "Sensor Setup (3/3): Microphone";
+      wizDesc.textContent = "Used for Scream Meter volume challenges! Audio stays 100% on your phone.";
+      wizAllowBtn.textContent = "ALLOW MICROPHONE";
+      wizSkipBtn.textContent = "Skip & Enter Lobby";
+    } else {
+      sendCaps();
+      show("wait");
+      document.getElementById("waitText").textContent = "You're in! Look at the TV!";
+    }
+  }
+
+  function startSensorWizard() {
+    wizStep = 0;
+    show("sensor-wizard");
+    renderWizStep();
+  }
+  document.getElementById("sensorSetupBtn").addEventListener("click", startSensorWizard);
+
+  wizSkipBtn.addEventListener("click", function () {
+    wizStep += 1;
+    renderWizStep();
+  });
+
+  wizAllowBtn.addEventListener("click", function () {
+    if (wizStep === 0) {
+      var done = function () {
+        sensorCaps.motion = true;
+        sendCaps();
+        wizStep = 1;
+        renderWizStep();
+      };
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        DeviceOrientationEvent.requestPermission().then(done).catch(function () { wizStep = 1; renderWizStep(); });
+      } else {
+        done();
+      }
+    } else if (wizStep === 1) {
+      var wrap = document.createElement("div");
+      wrap.className = "cam-wrap";
+      wrap.style.width = "160px"; wrap.style.height = "160px";
+      var vid = document.createElement("video");
+      vid.autoplay = true; vid.playsInline = true; vid.muted = true;
+      var ret = document.createElement("div"); ret.className = "reticle";
+      wrap.appendChild(vid); wrap.appendChild(ret);
+      var pill = document.createElement("div"); pill.className = "color-pill"; pill.textContent = "Point at a color!";
+      wizPreview.innerHTML = "";
+      wizPreview.appendChild(wrap);
+      wizPreview.appendChild(pill);
+      ensureCamera(vid, function () {
+        wizStatus.textContent = "Camera ready! Try pointing at GREEN or RED, then tap Next!";
+        wizAllowBtn.textContent = "LOOKS GOOD -> NEXT";
+        wizAllowBtn.onclick = function () { wizAllowBtn.onclick = null; wizStep = 2; renderWizStep(); };
+        sensorTimer = setInterval(function () {
+          var hsv = sampleVideoCenter(vid);
+          if (hsv) pill.textContent = "Detected: " + classifyHsv(hsv);
+        }, 120);
+      }, function (err) {
+        wizStatus.textContent = err;
+        setTimeout(function () { wizStep = 2; renderWizStep(); }, 900);
+      });
+    } else if (wizStep === 2) {
+      ensureMic(function () {
+        wizStatus.textContent = "Microphone ready!";
+        wizStep = 3;
+        renderWizStep();
+      }, function (err) {
+        wizStatus.textContent = err;
+        setTimeout(function () { wizStep = 3; renderWizStep(); }, 900);
+      });
+    }
+  });
+
+  // --- Sensor Game Screen Controllers ---
+  function enterCameraColor(text, target) {
+    stopSensorLoop();
+    document.getElementById("camColorText").textContent = text || ("FIND: " + target);
+    var vid = document.getElementById("camColorVideo");
+    var camBox = document.getElementById("camColorCamBox");
+    var pill = document.getElementById("camColorPill");
+    var fb = document.getElementById("camColorFallback");
+    show("camera_color");
+    ensureCamera(vid, function () {
+      camBox.style.display = "block";
+      fb.style.display = "none";
+      sensorTimer = setInterval(function () {
+        if (current !== "camera_color") { stopSensorLoop(); return; }
+        var hsv = sampleVideoCenter(vid);
+        if (hsv) {
+          pill.textContent = "Seeing: " + classifyHsv(hsv);
+          sendInput({ h: hsv.h, s: hsv.s, v: hsv.v });
+        }
+      }, 110);
+    }, function () {
+      camBox.style.display = "none";
+      fb.style.display = "flex";
+      pill.textContent = "Target: " + target;
+    });
+  }
+  var fbColorBtns = document.querySelectorAll("#camColorFallback button");
+  for (var fc = 0; fc < fbColorBtns.length; fc++) {
+    (function (btn) {
+      btn.addEventListener("click", function () {
+        var parts = btn.getAttribute("data-rgb").split(",");
+        var payload = { h: parseFloat(parts[0]), s: parseFloat(parts[1]), v: parseFloat(parts[2]) };
+        for (var k = 0; k < 5; k++) sendInput(payload);
+      });
+    })(fbColorBtns[fc]);
+  }
+
+  function enterCameraLuma(text, target) {
+    stopSensorLoop();
+    document.getElementById("camLumaText").textContent = text || target;
+    var vid = document.getElementById("camLumaVideo");
+    var camBox = document.getElementById("camLumaCamBox");
+    var bar = document.getElementById("camLumaBar");
+    var fb = document.getElementById("camLumaFallback");
+    show("camera_luma");
+    ensureCamera(vid, function () {
+      camBox.style.display = "block";
+      fb.style.display = "none";
+      sensorTimer = setInterval(function () {
+        if (current !== "camera_luma") { stopSensorLoop(); return; }
+        var hsv = sampleVideoCenter(vid);
+        if (hsv) {
+          bar.style.width = Math.round(hsv.luma * 100) + "%";
+          sendInput({ luma: hsv.luma });
+        }
+      }, 100);
+    }, function () {
+      camBox.style.display = "none";
+      fb.style.display = "flex";
+    });
+  }
+  document.getElementById("lumaBrightBtn").addEventListener("click", function () {
+    document.getElementById("camLumaBar").style.width = "92%";
+    for (var k = 0; k < 5; k++) sendInput({ luma: 0.92 });
+  });
+  document.getElementById("lumaDarkBtn").addEventListener("click", function () {
+    document.getElementById("camLumaBar").style.width = "6%";
+    for (var k = 0; k < 5; k++) sendInput({ luma: 0.06 });
+  });
+
+  function enterMicMeter(text, targetStr) {
+    stopSensorLoop();
+    document.getElementById("micText").textContent = text;
+    var tgt = parseFloat(targetStr) || 0.5;
+    var band = document.getElementById("micTargetBand");
+    band.style.left = Math.max(0, (tgt - 0.16) * 100) + "%";
+    band.style.width = "32%";
+    var fill = document.getElementById("micFill");
+    var readout = document.getElementById("micReadout");
+    var fb = document.getElementById("micFallback");
+    show("mic_meter");
+    ensureMic(function () {
+      fb.style.display = "none";
+      sensorTimer = setInterval(function () {
+        if (current !== "mic_meter") { stopSensorLoop(); return; }
+        var db = readMicLevel();
+        fill.style.width = Math.round(db * 100) + "%";
+        readout.textContent = Math.round(db * 100) + "%";
+        sendInput({ db: db });
+      }, 80);
+    }, function () {
+      fb.style.display = "flex";
+      sensorTimer = setInterval(function () {
+        if (current !== "mic_meter") { stopSensorLoop(); return; }
+        var db = parseFloat(document.getElementById("micSlider").value) / 100;
+        fill.style.width = Math.round(db * 100) + "%";
+        readout.textContent = Math.round(db * 100) + "%";
+        sendInput({ db: db });
+      }, 90);
+    });
+  }
+
+  function enterGyroTilt(text) {
+    stopSensorLoop();
+    document.getElementById("tiltText").textContent = text;
+    var dot = document.getElementById("tiltDot");
+    show("gyro_tilt");
+    sensorTimer = setInterval(function () {
+      if (current !== "gyro_tilt") { stopSensorLoop(); return; }
+      dot.style.transform = "translate(" + (lastTiltX * 76) + "px," + (lastTiltY * 76) + "px)";
+      sendInput({ gx: lastTiltX, gy: lastTiltY });
+    }, 60);
+  }
+  var tiltPad = document.getElementById("tiltPad");
+  function setTiltFromPoint(cx, cy) {
+    var r = tiltPad.getBoundingClientRect();
+    var dx = (cx - (r.left + r.width / 2)) / (r.width / 2);
+    var dy = (cy - (r.top + r.height / 2)) / (r.height / 2);
+    var len = Math.sqrt(dx * dx + dy * dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    lastTiltX = dx; lastTiltY = dy;
+  }
+  tiltPad.addEventListener("touchmove", function (e) { e.preventDefault(); setTiltFromPoint(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+  tiltPad.addEventListener("touchend", function () { lastTiltX = 0; lastTiltY = 0; });
+  tiltPad.addEventListener("mousemove", function (e) { if (e.buttons === 1) setTiltFromPoint(e.clientX, e.clientY); });
+  tiltPad.addEventListener("mouseup", function () { lastTiltX = 0; lastTiltY = 0; });
+
+  function enterStillness(text, phase) {
+    stopSensorLoop();
+    document.getElementById("stillText").textContent = text;
+    var ring = document.getElementById("stillRing");
+    ring.textContent = phase === "FREEZE" ? "FREEZE!" : "POSE!";
+    ring.className = phase === "FREEZE" ? "still-ring warn" : "still-ring";
+    show("stillness");
+    sensorTimer = setInterval(function () {
+      if (current !== "stillness") { stopSensorLoop(); return; }
+      sendInput({ motion: lastAccelMag });
+      lastAccelMag *= 0.5;
+    }, 100);
+  }
+
+  function enterCameraSnap(text) {
+    stopSensorLoop();
+    document.getElementById("snapText").textContent = text;
+    var vid = document.getElementById("snapVideo");
+    var camBox = document.getElementById("snapCamBox");
+    var snapBtn = document.getElementById("snapBtn");
+    var fbBtn = document.getElementById("snapFallbackDraw");
+    show("camera_snap");
+    ensureCamera(vid, function () {
+      camBox.style.display = "block";
+      snapBtn.style.display = "block";
+      fbBtn.style.display = "none";
+    }, function () {
+      camBox.style.display = "none";
+      snapBtn.style.display = "none";
+      fbBtn.style.display = "block";
+    });
+  }
+  document.getElementById("snapBtn").addEventListener("click", function () {
+    var vid = document.getElementById("snapVideo");
+    if (!vid || vid.readyState < 2) return;
+    snapCtx.drawImage(vid, 0, 0, 96, 96);
+    var url = snapCanvas.toDataURL("image/png");
+    sendInput({ drawing: url });
+    document.getElementById("waitText").textContent = "Photo sent! Look at the TV.";
+    show("wait");
+  });
+  document.getElementById("snapFallbackDraw").addEventListener("click", function () {
+    document.getElementById("drawText").textContent = document.getElementById("snapText").textContent;
+    clearCanvas();
+    show("draw");
+  });
 })();
 </script>
 </body>

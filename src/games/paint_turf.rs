@@ -3,7 +3,7 @@
 //! Tap SPLASH! on your phone to blast a 3x3 burst of paint around you.
 //! Most painted tiles at the buzzer wins!
 
-use crate::games::{ArenaEntity, ArenaRect, Microgame, TvArena, TvView};
+use crate::games::{ArenaEntity, ArenaRect, ArenaVisualCue, Microgame, TvArena, TvView};
 use crate::net::{PlayerId, ServerMsg};
 use crate::state::{Outbox, PlayerSnapshot};
 
@@ -72,6 +72,13 @@ impl Default for PaintTurf {
 }
 
 impl Microgame for PaintTurf {
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        let painted = self.tiles.iter().filter(|owner| owner.is_some()).count();
+        ArenaVisualCue::Ink {
+            coverage: painted as f32 / self.tiles.len() as f32,
+        }
+    }
+
     fn name(&self) -> &'static str {
         "PAINT TURF"
     }

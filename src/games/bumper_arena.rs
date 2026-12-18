@@ -2,7 +2,7 @@
 //! Real-time 2D arena on the TV controlled by the phone's virtual joystick + DASH button.
 //! Ram friends off the shrinking neon ring to score KOs; last one standing wins!
 
-use crate::games::{ArenaEntity, Microgame, PlayerStatDelta, TvArena, TvView};
+use crate::games::{ArenaEntity, ArenaVisualCue, Microgame, PlayerStatDelta, TvArena, TvView};
 use crate::net::{PlayerId, ServerMsg};
 use crate::state::{Outbox, PlayerSnapshot};
 
@@ -68,6 +68,12 @@ impl Default for BumperArena {
 }
 
 impl Microgame for BumperArena {
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        ArenaVisualCue::ShrinkingRing {
+            radius: self.ring_radius,
+        }
+    }
+
     fn name(&self) -> &'static str {
         "BUMPER ARENA"
     }

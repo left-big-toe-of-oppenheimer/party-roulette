@@ -4,7 +4,7 @@
 
 use rand::RngExt;
 
-use crate::games::{ArenaEntity, ArenaRect, Microgame, TvArena, TvView};
+use crate::games::{ArenaEntity, ArenaRect, ArenaVisualCue, Microgame, TvArena, TvView};
 use crate::net::{PlayerId, ServerMsg};
 use crate::state::{Outbox, PlayerSnapshot};
 
@@ -102,6 +102,26 @@ impl Default for LavaTiles {
 }
 
 impl Microgame for LavaTiles {
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        let warning_index = self
+            .tiles
+            .iter()
+            .position(|tile| matches!(tile, TileState::Warning(_)));
+        let warning_count = self
+            .tiles
+            .iter()
+            .filter(|tile| matches!(tile, TileState::Warning(_)))
+            .count();
+        let source = warning_index
+            .map(|i| ((i % GRID) as f32 + 0.5, (i / GRID) as f32 + 0.5))
+            .map(|(x, y)| (x / GRID as f32, y / GRID as f32))
+            .unwrap_or((0.5, 0.5));
+        ArenaVisualCue::Heat {
+            source,
+            warning_strength: warning_count as f32 / (GRID * GRID) as f32,
+        }
+    }
+
     fn name(&self) -> &'static str {
         "FLOOR IS LAVA"
     }

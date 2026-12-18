@@ -12,7 +12,7 @@
 
 use rand::RngExt;
 
-use crate::games::{ArenaEntity, ArenaRect, BotHint, Microgame, TvArena, TvView};
+use crate::games::{ArenaEntity, ArenaRect, ArenaVisualCue, BotHint, Microgame, TvArena, TvView};
 use crate::net::{PlayerId, ServerMsg};
 use crate::state::{Outbox, PlayerSnapshot};
 
@@ -84,6 +84,18 @@ impl Default for BankEscape {
 }
 
 impl Microgame for BankEscape {
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        let source = self
+            .drones
+            .first()
+            .map(|d| (d.cx + d.angle.cos() * d.r, d.cy + d.angle.sin() * d.r))
+            .unwrap_or((0.5, 0.5));
+        ArenaVisualCue::SecurityScan {
+            source,
+            activity: if self.drones.is_empty() { 0.0 } else { 1.0 },
+        }
+    }
+
     fn name(&self) -> &'static str {
         "BANK ESCAPE"
     }
@@ -313,6 +325,17 @@ impl Default for BossRaid {
 }
 
 impl Microgame for BossRaid {
+    fn arena_visual_cue(&self) -> ArenaVisualCue {
+        ArenaVisualCue::BossEnergy {
+            center: (0.5, 0.5),
+            health_ratio: if self.boss_max_hp > 0 {
+                self.boss_hp as f32 / self.boss_max_hp as f32
+            } else {
+                0.0
+            },
+        }
+    }
+
     fn name(&self) -> &'static str {
         "CO-OP: BOSS RAID"
     }

@@ -8,7 +8,7 @@ use rand::RngExt;
 use rand::seq::{IndexedRandom, SliceRandom};
 
 use crate::games::{GameCategory, Microgame, MicrogameKind, PlayerStatDelta};
-use crate::net::{Outgoing, PlayerId, ServerMsg};
+use crate::net::{Outgoing, PlayerId, SensorCaps, ServerMsg};
 
 pub const INTRO_SECS: f32 = 7.0;
 pub const RESULTS_SECS: f32 = 6.0;
@@ -69,7 +69,9 @@ impl ChaosModifier {
                 pool.push(Self::SlowMoMode);
                 pool.push(Self::BlitzRound);
             }
-            GameCategory::BrainTrivia | GameCategory::SocialCreative => {}
+            GameCategory::BrainTrivia
+            | GameCategory::SocialCreative
+            | GameCategory::SensorRealWorld => {}
         }
 
         pool.choose(&mut rng).copied().unwrap_or(Self::None)
@@ -353,6 +355,7 @@ pub struct Player {
     pub color_idx: usize,
     pub connected: bool,
     pub is_bot: bool,
+    pub sensors: SensorCaps,
     pub total_score: i32,
     pub last_round_score: i32,
     pub stats: AwardStats,
@@ -390,6 +393,7 @@ impl Players {
             color_idx,
             connected: true,
             is_bot: false,
+            sensors: SensorCaps::default(),
             total_score: 0,
             last_round_score: 0,
             stats: AwardStats::default(),
@@ -421,12 +425,22 @@ impl Players {
                 color_idx,
                 connected: true,
                 is_bot: true,
+                sensors: SensorCaps::default(),
                 total_score: 0,
                 last_round_score: 0,
                 stats: AwardStats::default(),
             });
         }
         self.version = self.version.wrapping_add(1);
+    }
+
+    pub fn update_sensors(&mut self, id: &str, caps: SensorCaps) {
+        if let Some(p) = self.list.iter_mut().find(|p| p.id == id)
+            && p.sensors != caps
+        {
+            p.sensors = caps;
+            self.version = self.version.wrapping_add(1);
+        }
     }
 
     pub fn mark_left(&mut self, id: &str) {
