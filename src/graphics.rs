@@ -221,17 +221,17 @@ fn toggle_bumper_camera(
     mut ring_transforms: Query<&mut Transform>,
 ) {
     let game = active.game.as_ref();
-    let is_bumper_round = game.is_some_and(|game| game.name() == "BUMPER ARENA");
+    let ring_radius = game.and_then(|game| match game.arena_visual_cue() {
+        ArenaVisualCue::ShrinkingRing { radius } => Some(radius),
+        _ => None,
+    });
+    let is_bumper_round = ring_radius.is_some();
     let Some(camera) = viewport.camera else {
         return;
     };
     if let Ok(mut camera) = cameras.get_mut(camera) {
         camera.is_active = is_bumper_round;
     }
-    let ring_radius = game.and_then(|game| match game.arena_visual_cue() {
-        ArenaVisualCue::ShrinkingRing { radius } => Some(radius),
-        _ => None,
-    });
     if is_bumper_round
         && let (Some(ring), Some(radius)) = (viewport.ring, ring_radius)
         && let Ok(mut transform) = ring_transforms.get_mut(ring)
@@ -255,7 +255,7 @@ fn sync_bumper_tokens(
     let Some(game) = active
         .game
         .as_ref()
-        .filter(|game| game.name() == "BUMPER ARENA")
+        .filter(|game| matches!(game.arena_visual_cue(), ArenaVisualCue::ShrinkingRing { .. }))
     else {
         for (_, _, mut visibility) in &mut tokens {
             *visibility = Visibility::Hidden;
