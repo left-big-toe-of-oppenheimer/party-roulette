@@ -2,7 +2,7 @@
 name = "party-roulette"
 version = "1.0.0"
 edition = "2024"
-description = "Local multiplayer TV + phone party game platform with 109 microgames, real-world phone sensors, zero phone app install."
+description = "Local multiplayer TV + phone party game platform with 113 microgames, real-world phone sensors, zero phone app install."
 license = "MIT"
 
 [dependencies]

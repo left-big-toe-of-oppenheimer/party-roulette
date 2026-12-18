@@ -247,8 +247,15 @@ impl BotController {
                 "vote" => step_vote_bot(brain, dt, skill, &bot_id, active_msg.as_ref()),
                 "text" => step_text_bot(brain, dt, kind, &view.headline, &view.subtext),
                 "draw" | "camera_snap" => step_draw_bot(brain, dt, bot_rgb),
-                "camera_color" | "camera_luma" | "mic_meter" | "stillness" => {
-                    step_sensor_bot(brain, dt, mode, skill, active_msg.as_ref())
+                "camera_color"
+                | "camera_luma"
+                | "mic_meter"
+                | "stillness"
+                | "mic_stealth"
+                | "mic_pitch"
+                | "compass"
+                | "motion_slash" => {
+                    step_sensor_bot(brain, dt, mode, skill, active_msg.as_ref(), view.arena.as_ref())
                 }
                 _ => None,
             };
@@ -1020,6 +1027,7 @@ fn step_sensor_bot(
     mode: &str,
     skill: BotSkill,
     msg: Option<&ServerMsg>,
+    arena: Option<&TvArena>,
 ) -> Option<Value> {
     brain.send_cd -= dt;
     if brain.send_cd > 0.0 {
@@ -1072,6 +1080,52 @@ fn step_sensor_bot(
                 rng.random_range(0.15..=0.45)
             };
             Some(json!({ "motion": motion }))
+        }
+        "mic_stealth" => {
+            if target == "AWAKE" {
+                let slip = rng.random_bool((1.0 - acc) * 0.06);
+                Some(json!({ "db": if slip { 0.45 } else { 0.04 } }))
+            } else {
+                let do_loot = rng.random_bool(0.45 + acc * 0.35);
+                Some(json!({ "db": 0.06, "loot": do_loot }))
+            }
+        }
+        "mic_pitch" => {
+            // Find nearest upcoming golden NOTE in arena and hum its matching pitch lane!
+            let note_y = arena
+                .and_then(|a| {
+                    a.entities
+                        .iter()
+                        .filter(|e| e.label.as_deref() == Some("NOTE") && e.x >= 0.18)
+                        .min_by(|a, b| a.x.total_cmp(&b.x))
+                        .map(|e| e.y)
+                })
+                .unwrap_or(0.50);
+            let ideal_pitch = ((0.84 - note_y) / 0.68).clamp(0.0, 1.0);
+            let err = (1.0 - acc as f32) * 0.22;
+            let pitch = (ideal_pitch + rng.random_range(-err..=err)).clamp(0.0, 1.0);
+            Some(json!({ "pitch": pitch }))
+        }
+        "compass" => {
+            let tgt: f32 = target.parse().unwrap_or(0.0);
+            let err = (1.0 - acc as f32) * 35.0;
+            let heading = (tgt + rng.random_range(-err..=err)).rem_euclid(360.0);
+            let lock = rng.random_bool(0.30 + acc * 0.35);
+            Some(json!({ "heading": heading, "lock": lock }))
+        }
+        "motion_slash" => {
+            if target == "STRIKE" {
+                if rng.random_bool(0.35 + acc * 0.45) {
+                    let g = rng.random_range(0.85..=1.85);
+                    Some(json!({ "slash": true, "g": g }))
+                } else {
+                    None
+                }
+            } else if rng.random_bool((1.0 - acc) * 0.04) {
+                Some(json!({ "slash": true, "g": 0.9 }))
+            } else {
+                None
+            }
         }
         _ => None,
     }

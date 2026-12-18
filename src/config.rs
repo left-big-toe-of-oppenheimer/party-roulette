@@ -48,7 +48,7 @@ impl GamePack {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "ALL 109 GAMES",
+            Self::All => "ALL 113 GAMES",
             Self::ActionArena => "ACTION ARENA (19)",
             Self::SurvivalDodge => "SURVIVAL & DODGE (17)",
             Self::SportsTerritory => "SPORTS & TERRITORY (18)",
@@ -59,7 +59,7 @@ impl GamePack {
             Self::PiratesBuilding => "PIRATES & BUILDING (7)",
             Self::KitchenFactory => "KITCHEN & FACTORY (4)",
             Self::OneVsAll => "1-VS-ALL BOSSES (4)",
-            Self::SensorRealWorld => "REAL-WORLD & SENSORS (6)",
+            Self::SensorRealWorld => "REAL-WORLD & SENSORS (10)",
         }
     }
 
@@ -380,12 +380,12 @@ pub fn apply_cli_and_env(settings: &mut AppSettings, args: &[String]) -> CliActi
             "-h" | "--help" => {
                 return CliAction::ExitOk(format!(
                     "Party Roulette v{}\n\
-                     Local multiplayer TV + phone party game (109 microgames across 11 categories)\n\n\
+                     Local multiplayer TV + phone party game (113 microgames across 11 categories)\n\n\
                      USAGE:\n  party-roulette [OPTIONS]\n\n\
                      OPTIONS:\n  \
                      -p, --port <PORT>     Preferred HTTP/HTTPS port (default: {DEFAULT_PORT})\n  \
                      --https               Serve over self-signed HTTPS (enables phone Camera/Mic/Gyro on LAN WiFi)\n  \
-                     -r, --rounds <N>      Rounds per match (1..=109)\n  \
+                     -r, --rounds <N>      Rounds per match (1..=113)\n  \
                      -w, --windowed        Start in windowed mode instead of borderless fullscreen\n  \
                      -m, --muted           Start with sound effects muted\n  \
                      -V, --version         Print version and exit\n  \
@@ -450,7 +450,7 @@ mod tests {
     use crate::state::AwardStats;
 
     #[test]
-    fn game_packs_cover_all_109_games() {
+    fn game_packs_cover_all_113_games() {
         let all = GamePack::All.kinds();
         let sum = GamePack::ActionArena.kinds().len()
             + GamePack::SurvivalDodge.kinds().len()
@@ -463,7 +463,7 @@ mod tests {
             + GamePack::KitchenFactory.kinds().len()
             + GamePack::OneVsAll.kinds().len()
             + GamePack::SensorRealWorld.kinds().len();
-        assert_eq!(all.len(), 109);
+        assert_eq!(all.len(), 113);
         assert_eq!(sum, all.len());
     }
 

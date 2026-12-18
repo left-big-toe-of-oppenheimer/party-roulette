@@ -945,7 +945,7 @@ impl Microgame for MagneticPolarity {
                 let r = r2.sqrt();
                 // Same pole repels (+), opposite attracts (-).
                 let repel = p.pole * orb.pole;
-                let f = repel * 0.11 / r2;
+                let f = repel * 0.15 / r2;
                 ax += (dx / r) * f;
                 ay += (dy / r) * f;
                 // Only claim ownership when actively slinging (repelling) or catching a slow orb,
@@ -977,7 +977,7 @@ impl Microgame for MagneticPolarity {
                     if p.shield > 0.0 || orb.owner.as_deref() == Some(p.id.as_str()) {
                         continue;
                     }
-                    if (p.x - orb.x).powi(2) + (p.y - orb.y).powi(2) <= 0.056_f32.powi(2) {
+                    if (p.x - orb.x).powi(2) + (p.y - orb.y).powi(2) <= 0.064_f32.powi(2) {
                         p.shield = 1.1;
                         if let Some(owner) = &orb.owner {
                             let owner_id = owner.clone();
@@ -1009,7 +1009,15 @@ impl Microgame for MagneticPolarity {
     fn scores(&self) -> Vec<(PlayerId, i32)> {
         self.players
             .iter()
-            .map(|p| (p.id.clone(), ((p.hits as i32) * 50).min(250)))
+            .map(|p| {
+                let controlled = self
+                    .orbs
+                    .iter()
+                    .filter(|o| o.owner.as_deref() == Some(p.id.as_str()))
+                    .count() as i32;
+                let pts = (p.hits as i32) * 50 + (controlled * 15).min(30);
+                (p.id.clone(), pts.min(240))
+            })
             .collect()
     }
     fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {

@@ -317,6 +317,45 @@
   <button id="snapFallbackDraw" class="skip-btn" style="display:none">No Camera — Sketch Instead</button>
 </div>
 
+<!-- WHISPER STEALTH -->
+<div id="s-mic_stealth" class="screen">
+  <div id="stealthText" class="prompt"></div>
+  <div class="meter-track" style="height:28px"><div id="stealthMicBar" class="meter-fill"></div></div>
+  <button id="stealthLootBtn" class="sensor-btn" style="flex:1;font-size:38px;border-radius:28px">LOOT GOLD!</button>
+  <div style="font-size:15px;opacity:.75;text-align:center">Tap LOOT while Dragon sleeps — SHHH &amp; hands off when AWAKE!</div>
+</div>
+
+<!-- HUM THE NOTE (PITCH HERO) -->
+<div id="s-mic_pitch" class="screen">
+  <div id="pitchText" class="prompt"></div>
+  <div class="sensor-card" style="flex:1;justify-content:center;width:100%">
+    <div id="pitchReadout" style="font-size:30px;font-weight:800">MID</div>
+    <div class="meter-track" style="height:36px"><div id="pitchBar" class="meter-fill" style="background:#3498db"></div></div>
+  </div>
+  <div id="pitchFallback" class="fallback-box">
+    <div style="text-align:center;font-size:15px;opacity:.8">Hum into Mic — or slide LOW to HIGH!</div>
+    <input id="pitchSlider" type="range" min="0" max="100" value="50">
+  </div>
+</div>
+
+<!-- COMPASS DUEL -->
+<div id="s-compass" class="screen">
+  <div id="compassText" class="prompt"></div>
+  <div class="sensor-card" style="flex:1;justify-content:center;width:100%">
+    <div id="compassDeg" style="font-size:48px;font-weight:900;color:#f1c40f">0°</div>
+    <input id="compassDial" type="range" min="0" max="359" value="0" style="width:100%;height:34px">
+    <div style="font-size:14px;opacity:.75">Spin your phone (or drag dial fallback)</div>
+  </div>
+  <button id="compassLockBtn" class="sensor-btn" style="font-size:34px;padding:24px">LOCK AIM!</button>
+</div>
+
+<!-- MOTION NINJA -->
+<div id="s-motion_slash" class="screen">
+  <div id="slashText" class="prompt"></div>
+  <button id="slashBtn" class="sensor-btn" style="flex:1;font-size:38px;border-radius:28px;background:#e67e22">SWING OR TAP SLASH!</button>
+  <div style="font-size:15px;opacity:.75;text-align:center">Hold phone tightly &amp; whip on STRIKE (or swipe/tap!)</div>
+</div>
+
 <script>
 (function () {
   "use strict";
@@ -468,6 +507,18 @@
         break;
       case "camera_snap":
         enterCameraSnap(text);
+        break;
+      case "mic_stealth":
+        enterMicStealth(text, msg.target || "SLEEP");
+        break;
+      case "mic_pitch":
+        enterMicPitch(text);
+        break;
+      case "compass":
+        enterCompass(text, msg.target || "0");
+        break;
+      case "motion_slash":
+        enterMotionSlash(text, msg.target || "WAIT");
         break;
       default:
         stopSensorLoop();
@@ -814,6 +865,8 @@
     });
   }
 
+  var micSampleRate = 44100;
+  var micFloatBuf = null;
   function ensureMic(onReady, onFail) {
     if (micAnalyser) { if (onReady) onReady(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -824,11 +877,13 @@
       micStream = stream;
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
       var actx = new AudioCtx();
+      micSampleRate = actx.sampleRate || 44100;
       var src = actx.createMediaStreamSource(stream);
       micAnalyser = actx.createAnalyser();
-      micAnalyser.fftSize = 256;
+      micAnalyser.fftSize = 1024;
       src.connect(micAnalyser);
       micBuf = new Uint8Array(micAnalyser.fftSize);
+      micFloatBuf = new Float32Array(micAnalyser.fftSize);
       sensorCaps.mic = true;
       sendCaps();
       if (onReady) onReady();
@@ -849,14 +904,44 @@
     return Math.min(1, rms * 3.4);
   }
 
-  // Live motion / gyro tracking
+  function readMicPitchNorm() {
+    if (!micAnalyser || !micFloatBuf) return null;
+    micAnalyser.getFloatTimeDomainData(micFloatBuf);
+    var rms = 0;
+    for (var i = 0; i < micFloatBuf.length; i++) rms += micFloatBuf[i] * micFloatBuf[i];
+    if (Math.sqrt(rms / micFloatBuf.length) < 0.02) return null;
+    // Autocorrelation over human humming range (~100Hz..520Hz)
+    var minLag = Math.floor(micSampleRate / 520);
+    var maxLag = Math.min(Math.floor(micSampleRate / 100), micFloatBuf.length / 2);
+    var bestLag = -1, bestCorr = 0;
+    for (var lag = minLag; lag <= maxLag; lag++) {
+      var c = 0;
+      for (var j = 0; j < maxLag; j++) c += micFloatBuf[j] * micFloatBuf[j + lag];
+      if (c > bestCorr) { bestCorr = c; bestLag = lag; }
+    }
+    if (bestLag <= 0) return null;
+    var hz = micSampleRate / bestLag;
+    return Math.max(0, Math.min(1, (hz - 110) / 360));
+  }
+
+  // Live motion / gyro / compass tracking
   var lastTiltX = 0, lastTiltY = 0;
   var lastAccelMag = 0;
+  var lastHeading = 0;
+  var hasCompassSensor = false;
+  var lastSlashMs = 0;
   window.addEventListener("deviceorientation", function (e) {
     if (typeof e.gamma === "number" && typeof e.beta === "number") {
       sensorCaps.motion = true;
       lastTiltX = Math.max(-1, Math.min(1, e.gamma / 32));
       lastTiltY = Math.max(-1, Math.min(1, (e.beta - 35) / 32));
+    }
+    if (typeof e.webkitCompassHeading === "number") {
+      hasCompassSensor = true;
+      lastHeading = e.webkitCompassHeading;
+    } else if (typeof e.alpha === "number") {
+      hasCompassSensor = true;
+      lastHeading = (360 - e.alpha) % 360;
     }
   });
   window.addEventListener("devicemotion", function (e) {
@@ -865,7 +950,15 @@
     var ax = a.x || 0, ay = a.y || 0, az = a.z || 0;
     var mag = Math.sqrt(ax * ax + ay * ay + az * az);
     var delta = e.acceleration ? mag / 12.0 : Math.abs(mag - 9.81) / 10.0;
-    lastAccelMag = Math.max(lastAccelMag * 0.6, Math.min(1.5, delta));
+    lastAccelMag = Math.max(lastAccelMag * 0.6, Math.min(2.2, delta));
+    if (current === "motion_slash" && delta >= 0.85) {
+      var now = Date.now();
+      if (now - lastSlashMs > 450) {
+        lastSlashMs = now;
+        if (navigator.vibrate) { try { navigator.vibrate(40); } catch (x) {} }
+        sendInput({ slash: true, g: Math.min(2.2, delta) });
+      }
+    }
   });
 
   // --- 3-Step Progressive Sensor Wizard ---
@@ -1138,6 +1231,102 @@
     document.getElementById("drawText").textContent = document.getElementById("snapText").textContent;
     clearCanvas();
     show("draw");
+  });
+
+  // --- Whisper Stealth ---
+  function enterMicStealth(text, state) {
+    stopSensorLoop();
+    document.getElementById("stealthText").textContent = text;
+    var btn = document.getElementById("stealthLootBtn");
+    var bar = document.getElementById("stealthMicBar");
+    btn.style.background = state === "AWAKE" ? "#c0392b" : "#2ecc71";
+    btn.textContent = state === "AWAKE" ? "SHHH!! DON'T TAP!" : "LOOT GOLD!";
+    show("mic_stealth");
+    ensureMic(function () {
+      sensorTimer = setInterval(function () {
+        if (current !== "mic_stealth") { stopSensorLoop(); return; }
+        var db = readMicLevel();
+        bar.style.width = Math.round(db * 100) + "%";
+        bar.style.background = db > 0.30 ? "#e74c3c" : "#2ecc71";
+        sendInput({ db: db });
+      }, 90);
+    }, function () {});
+  }
+  document.getElementById("stealthLootBtn").addEventListener("click", function () {
+    if (current !== "mic_stealth") return;
+    if (navigator.vibrate) { try { navigator.vibrate(25); } catch (x) {} }
+    sendInput({ loot: true });
+  });
+
+  // --- Hum The Note (Pitch Hero) ---
+  function enterMicPitch(text) {
+    stopSensorLoop();
+    document.getElementById("pitchText").textContent = text;
+    var bar = document.getElementById("pitchBar");
+    var readout = document.getElementById("pitchReadout");
+    var slider = document.getElementById("pitchSlider");
+    show("mic_pitch");
+    ensureMic(function () {
+      sensorTimer = setInterval(function () {
+        if (current !== "mic_pitch") { stopSensorLoop(); return; }
+        var p = readMicPitchNorm();
+        if (p === null) p = parseFloat(slider.value) / 100;
+        else slider.value = Math.round(p * 100);
+        bar.style.width = Math.round(p * 100) + "%";
+        readout.textContent = p > 0.66 ? "HIGH" : (p < 0.33 ? "LOW" : "MID");
+        sendInput({ pitch: p });
+      }, 80);
+    }, function () {
+      sensorTimer = setInterval(function () {
+        if (current !== "mic_pitch") { stopSensorLoop(); return; }
+        var p = parseFloat(slider.value) / 100;
+        bar.style.width = Math.round(p * 100) + "%";
+        readout.textContent = p > 0.66 ? "HIGH" : (p < 0.33 ? "LOW" : "MID");
+        sendInput({ pitch: p });
+      }, 80);
+    });
+  }
+
+  // --- Compass Duel ---
+  function enterCompass(text) {
+    stopSensorLoop();
+    document.getElementById("compassText").textContent = text;
+    var degEl = document.getElementById("compassDeg");
+    var dial = document.getElementById("compassDial");
+    show("compass");
+    sensorTimer = setInterval(function () {
+      if (current !== "compass") { stopSensorLoop(); return; }
+      var h = hasCompassSensor ? lastHeading : parseFloat(dial.value);
+      if (hasCompassSensor) dial.value = Math.round(h);
+      degEl.textContent = Math.round(h) + "°";
+      sendInput({ heading: h });
+    }, 90);
+  }
+  document.getElementById("compassDial").addEventListener("input", function (e) {
+    hasCompassSensor = false;
+    lastHeading = parseFloat(e.target.value);
+    document.getElementById("compassDeg").textContent = Math.round(lastHeading) + "°";
+  });
+  document.getElementById("compassLockBtn").addEventListener("click", function () {
+    if (current !== "compass") return;
+    var h = hasCompassSensor ? lastHeading : parseFloat(document.getElementById("compassDial").value);
+    if (navigator.vibrate) { try { navigator.vibrate(35); } catch (x) {} }
+    sendInput({ heading: h, lock: true });
+  });
+
+  // --- Motion Ninja ---
+  function enterMotionSlash(text, phase) {
+    stopSensorLoop();
+    document.getElementById("slashText").textContent = text;
+    var btn = document.getElementById("slashBtn");
+    btn.style.background = phase === "STRIKE" ? "#e74c3c" : "#34495e";
+    btn.textContent = phase === "STRIKE" ? "SLASH NOW!!" : "WAIT...";
+    show("motion_slash");
+  }
+  document.getElementById("slashBtn").addEventListener("click", function () {
+    if (current !== "motion_slash") return;
+    if (navigator.vibrate) { try { navigator.vibrate(40); } catch (x) {} }
+    sendInput({ slash: true, g: 1.3 });
   });
 })();
 </script>

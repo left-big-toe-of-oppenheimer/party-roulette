@@ -312,13 +312,17 @@ pub enum MicrogameKind {
     GhostMansion,
     SecretSaboteur,
     PuppetMaster,
-    // --- Real-World & Sensors (6) ---
+    // --- Real-World & Sensors (10) ---
     ColorHunter,
     LightHunter,
     ScreamMeter,
     TiltLabyrinth,
     StatueFreeze,
     PhotoScavenger,
+    WhisperStealth,
+    PitchHero,
+    CompassDuel,
+    MotionNinja,
 }
 
 impl MicrogameKind {
@@ -433,6 +437,10 @@ impl MicrogameKind {
             Self::TiltLabyrinth,
             Self::StatueFreeze,
             Self::PhotoScavenger,
+            Self::WhisperStealth,
+            Self::PitchHero,
+            Self::CompassDuel,
+            Self::MotionNinja,
         ]
     }
 
@@ -563,7 +571,11 @@ impl MicrogameKind {
             | Self::ScreamMeter
             | Self::TiltLabyrinth
             | Self::StatueFreeze
-            | Self::PhotoScavenger => GameCategory::SensorRealWorld,
+            | Self::PhotoScavenger
+            | Self::WhisperStealth
+            | Self::PitchHero
+            | Self::CompassDuel
+            | Self::MotionNinja => GameCategory::SensorRealWorld,
         }
     }
 
@@ -678,6 +690,10 @@ impl MicrogameKind {
             Self::TiltLabyrinth => "TILT LABYRINTH",
             Self::StatueFreeze => "STATUE FREEZE",
             Self::PhotoScavenger => "PHOTO SCAVENGER",
+            Self::WhisperStealth => "WHISPER STEALTH",
+            Self::PitchHero => "HUM THE NOTE",
+            Self::CompassDuel => "COMPASS DUEL",
+            Self::MotionNinja => "MOTION NINJA",
         }
     }
 
@@ -792,6 +808,10 @@ impl MicrogameKind {
             Self::TiltLabyrinth => "GYRO! Tilt your phone to roll your marble around pits & grab gold stars!",
             Self::StatueFreeze => "MOTION! Strike the pose & FREEZE rock-solid — micro-shakes crack you!",
             Self::PhotoScavenger => "CAMERA! Snap a real-world photo for the prompt, then vote on the TV!",
+            Self::WhisperStealth => "MIC! Loot dragon gold while it sleeps — STAY DEAD QUIET when it wakes!",
+            Self::PitchHero => "MIC! Hum LOW, MID, or HIGH to fly through golden music notes (+30)!",
+            Self::CompassDuel => "COMPASS! Spin in place to aim at the target bearing & tap LOCK!",
+            Self::MotionNinja => "MOTION! Swing or swipe your phone at peak G-force on every STRIKE cue!",
         }
     }
 
@@ -906,6 +926,10 @@ impl MicrogameKind {
             Self::TiltLabyrinth => Box::new(pack_sensors::TiltLabyrinth::new()),
             Self::StatueFreeze => Box::new(pack_sensors::StatueFreeze::new()),
             Self::PhotoScavenger => Box::new(pack_sensors::PhotoScavenger::new()),
+            Self::WhisperStealth => Box::new(pack_sensors::WhisperStealth::new()),
+            Self::PitchHero => Box::new(pack_sensors::PitchHero::new()),
+            Self::CompassDuel => Box::new(pack_sensors::CompassDuel::new()),
+            Self::MotionNinja => Box::new(pack_sensors::MotionNinja::new()),
         }
     }
 }
@@ -916,7 +940,11 @@ pub enum ArenaVisualCue {
     #[default]
     None,
     ShrinkingRing { radius: f32 },
-    Heat { source: (f32, f32), warning_strength: f32 },
+    Heat {
+        source: (f32, f32),
+        warning_strength: f32,
+        warning_mask: u32,
+    },
     Ink { coverage: f32 },
     SecurityScan { source: (f32, f32), activity: f32 },
     BossEnergy { center: (f32, f32), health_ratio: f32 },
@@ -985,9 +1013,9 @@ mod tests {
     }
 
     #[test]
-    fn all_109_games_survive_adversarial_inputs_and_edge_cases() {
+    fn all_113_games_survive_adversarial_inputs_and_edge_cases() {
         let all = MicrogameKind::all();
-        assert_eq!(all.len(), 109);
+        assert_eq!(all.len(), 113);
 
         let adversarial = [
             json!({}),
@@ -1041,7 +1069,7 @@ mod tests {
     }
 
     #[test]
-    fn all_109_games_timing_and_score_balance_audit() {
+    fn all_113_games_timing_and_score_balance_audit() {
         use crate::bots::BotController;
         use crate::config::BotSkill;
         use crate::state::{ChaosModifier, Players};

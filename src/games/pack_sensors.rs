@@ -1,10 +1,14 @@
-//! Real-World & Phone Sensor Microgames (6 flagship games):
-//! 1. `ColorHunter`    — Point your rear camera at RED / GREEN / BLUE / YELLOW / WHITE objects!
-//! 2. `LightHunter`    — Alternate between BRIGHT LIGHT (lamp/TV) and PITCH BLACK (cover lens)!
-//! 3. `ScreamMeter`    — Match your microphone volume to shifting WHISPER / TALK / ROAR / SILENT bands!
-//! 4. `TiltLabyrinth`  — Tilt your phone (gyroscope) to roll a marble around pit holes & grab stars!
-//! 5. `StatueFreeze`   — Hold a pose completely still while accelerometer/gyro watches for micro-shakes!
-//! 6. `PhotoScavenger` — Snap a real photo of a room prompt & vote on the TV gallery!
+//! Real-World & Phone Sensor Microgames (10 flagship games):
+//! 1.  `ColorHunter`    — Point your rear camera at RED / GREEN / BLUE / YELLOW / WHITE objects!
+//! 2.  `LightHunter`    — Alternate between BRIGHT LIGHT (lamp/TV) and PITCH BLACK (cover lens)!
+//! 3.  `ScreamMeter`    — Match your microphone volume to shifting WHISPER / TALK / ROAR / SILENT bands!
+//! 4.  `TiltLabyrinth`  — Tilt your phone (gyroscope) to roll a marble around pit holes & grab stars!
+//! 5.  `StatueFreeze`   — Hold a pose completely still while accelerometer/gyro watches for micro-shakes!
+//! 6.  `PhotoScavenger` — Snap a real photo of a room prompt & vote on the TV gallery!
+//! 7.  `WhisperStealth` — Loot dragon gold while it sleeps — stay dead quiet when its eye opens!
+//! 8.  `PitchHero`      — Hum low, mid, or high notes to fly through golden music notes on the TV!
+//! 9.  `CompassDuel`    — Physically spin to aim your phone at the target compass bearing & LOCK!
+//! 10. `MotionNinja`    — Swing/chop your phone at peak G-force on each martial-arts strike cue!
 //!
 //! Every game processes raw camera/mic/motion data locally on the phone and includes
 //! a 100% playable automatic touch fallback when sensors are unavailable or skipped.
@@ -1347,6 +1351,821 @@ impl Microgame for PhotoScavenger {
     }
 }
 
+// ===========================================================================
+// 7. WHISPER STEALTH (Mic Silence vs. Sleeping Dragon Loot)
+// ===========================================================================
+
+#[derive(Debug, Clone)]
+struct Thief {
+    id: PlayerId,
+    name: String,
+    rgb: (f32, f32, f32),
+    hp: i32,
+    loot: u32,
+    loot_cd: f32,
+    hit_cd: f32,
+    last_db: f32,
+}
+
+pub struct WhisperStealth {
+    thieves: Vec<Thief>,
+    dragon_awake: bool,
+    phase_timer: f32,
+    linger: Option<f32>,
+    initial: usize,
+}
+
+impl WhisperStealth {
+    pub fn new() -> Self {
+        Self {
+            thieves: Vec::new(),
+            dragon_awake: false,
+            phase_timer: 2.8,
+            linger: None,
+            initial: 0,
+        }
+    }
+
+    fn broadcast_phase(&self, outbox: &mut Outbox) {
+        if self.dragon_awake {
+            outbox.broadcast(ServerMsg::sensor(
+                "mic_stealth",
+                "DRAGON IS LISTENING! SHHHH — DON'T MAKE A SOUND OR TAP!",
+                Some("AWAKE"),
+            ));
+        } else {
+            outbox.broadcast(ServerMsg::sensor(
+                "mic_stealth",
+                "DRAGON IS SLEEPING! Tap LOOT GOLD! (+20)!",
+                Some("SLEEP"),
+            ));
+        }
+    }
+}
+
+impl Default for WhisperStealth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Microgame for WhisperStealth {
+    fn name(&self) -> &'static str {
+        "WHISPER STEALTH"
+    }
+    fn phone_mode(&self) -> &'static str {
+        "mic_stealth"
+    }
+    fn duration_secs(&self) -> f32 {
+        18.0
+    }
+    fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
+        self.thieves = players
+            .iter()
+            .map(|p| Thief {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                rgb: p.color_rgb,
+                hp: 3,
+                loot: 0,
+                loot_cd: 0.0,
+                hit_cd: 0.0,
+                last_db: 0.0,
+            })
+            .collect();
+        self.dragon_awake = false;
+        self.phase_timer = 2.8;
+        self.linger = None;
+        self.initial = players.len();
+        self.broadcast_phase(outbox);
+    }
+    fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, outbox: &mut Outbox) {
+        let Some(t) = self.thieves.iter_mut().find(|t| t.id == *id) else {
+            return;
+        };
+        if t.hp <= 0 {
+            return;
+        }
+        if let Some(db) = json.get("db").and_then(|v| v.as_f64()) {
+            let db = (db as f32).clamp(0.0, 1.0);
+            t.last_db = db;
+            if self.dragon_awake && t.hit_cd <= 0.0 && db > 0.30 {
+                t.hp -= 1;
+                t.hit_cd = 0.90;
+                if t.hp <= 0 {
+                    outbox.send_to(t.id.clone(), ServerMsg::wait("ROASTED BY DRAGON!\nWatch TV!"));
+                    return;
+                }
+            }
+        }
+        if json.get("loot").and_then(|v| v.as_bool()) == Some(true) {
+            if self.dragon_awake {
+                if t.hit_cd <= 0.0 {
+                    t.hp -= 1;
+                    t.hit_cd = 0.90;
+                    if t.hp <= 0 {
+                        outbox.send_to(
+                            t.id.clone(),
+                            ServerMsg::wait("CAUGHT LOOTING!\nWatch TV!"),
+                        );
+                    }
+                }
+            } else if t.loot_cd <= 0.0 {
+                t.loot += 1;
+                t.loot_cd = 0.45;
+            }
+        }
+    }
+    fn on_player_leave(&mut self, _id: &PlayerId, _outbox: &mut Outbox) {}
+    fn update(&mut self, dt: f32, outbox: &mut Outbox) -> bool {
+        if let Some(l) = &mut self.linger {
+            *l -= dt;
+            return *l <= 0.0;
+        }
+        self.phase_timer -= dt;
+        if self.phase_timer <= 0.0 {
+            self.dragon_awake = !self.dragon_awake;
+            let mut rng = rand::rng();
+            self.phase_timer = if self.dragon_awake {
+                rng.random_range(2.2..=3.2)
+            } else {
+                rng.random_range(2.4..=3.4)
+            };
+            self.broadcast_phase(outbox);
+        }
+        for t in &mut self.thieves {
+            t.loot_cd = (t.loot_cd - dt).max(0.0);
+            t.hit_cd = (t.hit_cd - dt).max(0.0);
+        }
+        if self.initial > 0 && self.thieves.iter().all(|t| t.hp <= 0) {
+            self.linger = Some(1.2);
+        }
+        false
+    }
+    fn on_exit(&mut self, outbox: &mut Outbox) {
+        outbox.broadcast(ServerMsg::wait("Out of the lair! Check the TV."));
+    }
+    fn scores(&self) -> Vec<(PlayerId, i32)> {
+        self.thieves
+            .iter()
+            .map(|t| {
+                let pts = (t.loot as i32) * 20
+                    + t.hp * 20
+                    + if t.hp > 0 { 40 } else { 0 };
+                (t.id.clone(), pts.min(240))
+            })
+            .collect()
+    }
+    fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
+        let (spot_text, spot_bg) = if self.dragon_awake {
+            ("DRAGON AWAKE!! SHHHH!", (0.82, 0.14, 0.18))
+        } else {
+            ("DRAGON SLEEPING — LOOT GOLD!", (0.14, 0.54, 0.30))
+        };
+        let entries = self
+            .thieves
+            .iter()
+            .map(|t| TvEntry {
+                name: t.name.clone(),
+                color_rgb: if t.hp > 0 { t.rgb } else { (0.35, 0.35, 0.42) },
+                status: if t.hp > 0 {
+                    format!(
+                        "{} Gold | HP {}/3 | Mic {:.0}%",
+                        t.loot,
+                        t.hp,
+                        t.last_db * 100.0
+                    )
+                } else {
+                    format!("ROASTED! ({} Gold)", t.loot)
+                },
+                progress: (t.loot as f32 / 8.0).clamp(0.0, 1.0),
+                active: t.hp > 0 && !self.dragon_awake,
+                eliminated: t.hp <= 0,
+            })
+            .collect();
+        TvView {
+            headline: "WHISPER STEALTH!".to_string(),
+            subtext: if self.dragon_awake {
+                "Any loud noise or loot tap wakes the dragon!"
+            } else {
+                "Tap LOOT GOLD! quietly while the dragon snores!"
+            }
+            .to_string(),
+            banner_rgb: if self.dragon_awake {
+                (0.58, 0.14, 0.18)
+            } else {
+                (0.14, 0.38, 0.24)
+            },
+            spotlight: Some(TvSpotlight {
+                text: spot_text.to_string(),
+                text_rgb: (1.0, 1.0, 1.0),
+                bg_rgb: spot_bg,
+            }),
+            entries,
+            gallery: Vec::new(),
+            arena: None,
+        }
+    }
+}
+
+// ===========================================================================
+// 8. HUM THE NOTE / PITCH HERO (Microphone Pitch-Controlled Note Catcher)
+// ===========================================================================
+
+#[derive(Debug, Clone)]
+struct Singer {
+    id: PlayerId,
+    name: String,
+    rgb: (f32, f32, f32),
+    y: f32,
+    target_y: f32,
+    notes: u32,
+}
+
+#[derive(Debug, Clone)]
+struct MusicNote {
+    x: f32,
+    y: f32,
+    collected_by: HashSet<PlayerId>,
+}
+
+pub struct PitchHero {
+    singers: Vec<Singer>,
+    notes: Vec<MusicNote>,
+    spawn_t: f32,
+}
+
+impl PitchHero {
+    pub fn new() -> Self {
+        Self {
+            singers: Vec::new(),
+            notes: Vec::new(),
+            spawn_t: 0.4,
+        }
+    }
+
+    fn spawn_note() -> MusicNote {
+        let lanes = [0.22_f32, 0.50, 0.78];
+        let y = lanes[rand::rng().random_range(0..lanes.len())];
+        MusicNote {
+            x: 0.96,
+            y,
+            collected_by: HashSet::new(),
+        }
+    }
+}
+
+impl Default for PitchHero {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Microgame for PitchHero {
+    fn name(&self) -> &'static str {
+        "HUM THE NOTE"
+    }
+    fn phone_mode(&self) -> &'static str {
+        "mic_pitch"
+    }
+    fn duration_secs(&self) -> f32 {
+        18.0
+    }
+    fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
+        self.singers = players
+            .iter()
+            .map(|p| Singer {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                rgb: p.color_rgb,
+                y: 0.50,
+                target_y: 0.50,
+                notes: 0,
+            })
+            .collect();
+        self.notes = vec![
+            MusicNote {
+                x: 0.62,
+                y: 0.50,
+                collected_by: HashSet::new(),
+            },
+            MusicNote {
+                x: 0.88,
+                y: 0.22,
+                collected_by: HashSet::new(),
+            },
+        ];
+        self.spawn_t = 1.2;
+        outbox.broadcast(ServerMsg::sensor(
+            "mic_pitch",
+            "Hum LOW, MID, or HIGH to fly through golden music notes (+30)!",
+            None,
+        ));
+    }
+    fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, _outbox: &mut Outbox) {
+        let Some(s) = self.singers.iter_mut().find(|s| s.id == *id) else {
+            return;
+        };
+        if let Some(p) = json.get("pitch").and_then(|v| v.as_f64()) {
+            // pitch 0.0 (low hum) -> bottom y=0.84, pitch 1.0 (high note) -> top y=0.16
+            let norm = (p as f32).clamp(0.0, 1.0);
+            s.target_y = 0.84 - norm * 0.68;
+        }
+    }
+    fn on_player_leave(&mut self, _id: &PlayerId, _outbox: &mut Outbox) {}
+    fn update(&mut self, dt: f32, _outbox: &mut Outbox) -> bool {
+        self.spawn_t -= dt;
+        if self.spawn_t <= 0.0 && self.notes.len() < 6 {
+            self.spawn_t = 1.65;
+            self.notes.push(Self::spawn_note());
+        }
+        for s in &mut self.singers {
+            s.y += (s.target_y - s.y) * (8.5 * dt).min(1.0);
+        }
+        for n in &mut self.notes {
+            n.x -= 0.24 * dt;
+            for s in &mut self.singers {
+                if !n.collected_by.contains(&s.id)
+                    && (n.x - 0.22).abs() <= 0.075
+                    && (n.y - s.y).abs() <= 0.115
+                {
+                    n.collected_by.insert(s.id.clone());
+                    s.notes += 1;
+                }
+            }
+        }
+        self.notes.retain(|n| n.x >= 0.04);
+        false
+    }
+    fn on_exit(&mut self, outbox: &mut Outbox) {
+        outbox.broadcast(ServerMsg::wait("Encore! Check the TV."));
+    }
+    fn scores(&self) -> Vec<(PlayerId, i32)> {
+        self.singers
+            .iter()
+            .map(|s| (s.id.clone(), ((s.notes as i32) * 30).min(240)))
+            .collect()
+    }
+    fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
+        let rects = vec![
+            ArenaRect {
+                x: 0.5,
+                y: 0.22,
+                w: 0.94,
+                h: 0.02,
+                rgb: (0.28, 0.34, 0.54),
+                border_rgb: None,
+                label: Some("HIGH".to_string()),
+            },
+            ArenaRect {
+                x: 0.5,
+                y: 0.50,
+                w: 0.94,
+                h: 0.02,
+                rgb: (0.28, 0.34, 0.54),
+                border_rgb: None,
+                label: Some("MID".to_string()),
+            },
+            ArenaRect {
+                x: 0.5,
+                y: 0.78,
+                w: 0.94,
+                h: 0.02,
+                rgb: (0.28, 0.34, 0.54),
+                border_rgb: None,
+                label: Some("LOW".to_string()),
+            },
+        ];
+        let mut entities = Vec::new();
+        for n in &self.notes {
+            entities.push(ArenaEntity {
+                x: n.x,
+                y: n.y,
+                radius: 0.036,
+                rgb: (0.98, 0.82, 0.14),
+                label: Some("NOTE".to_string()),
+                is_circle: true,
+                border_rgb: Some((1.0, 1.0, 1.0)),
+            });
+        }
+        let cnt = self.singers.len().max(1);
+        for (i, s) in self.singers.iter().enumerate() {
+            let x_off = 0.18 + (i as f32 / cnt as f32) * 0.08;
+            entities.push(ArenaEntity {
+                x: x_off,
+                y: s.y,
+                radius: 0.034,
+                rgb: s.rgb,
+                label: Some(format!("{} ({})", s.name, s.notes)),
+                is_circle: true,
+                border_rgb: Some((1.0, 1.0, 1.0)),
+            });
+        }
+        TvView {
+            headline: "HUM THE NOTE!".to_string(),
+            subtext: "Hum HIGH / MID / LOW (or slide on phone) to catch golden notes (+30)!"
+                .to_string(),
+            banner_rgb: (0.22, 0.24, 0.56),
+            spotlight: None,
+            entries: Vec::new(),
+            gallery: Vec::new(),
+            arena: Some(TvArena {
+                bg_rgb: (0.06, 0.07, 0.14),
+                ring_radius: None,
+                ring_rgb: (0.0, 0.0, 0.0),
+                rects,
+                entities,
+            }),
+        }
+    }
+}
+
+// ===========================================================================
+// 9. COMPASS DUEL (Spin to Target Heading & Lock Aim)
+// ===========================================================================
+
+const BEARINGS: &[(&str, f32)] = &[
+    ("NORTH (0°)", 0.0),
+    ("NORTH-EAST (45°)", 45.0),
+    ("EAST (90°)", 90.0),
+    ("SOUTH-EAST (135°)", 135.0),
+    ("SOUTH (180°)", 180.0),
+    ("SOUTH-WEST (225°)", 225.0),
+    ("WEST (270°)", 270.0),
+    ("NORTH-WEST (315°)", 315.0),
+];
+
+fn angle_diff_deg(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    if d > 180.0 { 360.0 - d } else { d }
+}
+
+#[derive(Debug, Clone)]
+struct Navigator {
+    id: PlayerId,
+    name: String,
+    rgb: (f32, f32, f32),
+    heading: f32,
+    locked: bool,
+    pts: i32,
+}
+
+pub struct CompassDuel {
+    navs: Vec<Navigator>,
+    targets: Vec<usize>,
+    round_idx: usize,
+    round_elapsed: f32,
+}
+
+impl CompassDuel {
+    pub fn new() -> Self {
+        let mut rng = rand::rng();
+        let mut pool: Vec<usize> = (0..BEARINGS.len()).collect();
+        let mut targets = Vec::with_capacity(4);
+        for _ in 0..4 {
+            let idx = rng.random_range(0..pool.len());
+            targets.push(pool.remove(idx));
+        }
+        Self {
+            navs: Vec::new(),
+            targets,
+            round_idx: 0,
+            round_elapsed: 0.0,
+        }
+    }
+
+    fn current_bearing(&self) -> (&'static str, f32) {
+        let idx = self.targets.get(self.round_idx).copied().unwrap_or(0);
+        BEARINGS[idx % BEARINGS.len()]
+    }
+
+    fn broadcast_round(&self, outbox: &mut Outbox) {
+        let (lbl, deg) = self.current_bearing();
+        outbox.broadcast(ServerMsg::sensor(
+            "compass",
+            format!("SPIN TO AIM AT {lbl} & TAP LOCK!"),
+            Some(&format!("{:.0}", deg)),
+        ));
+    }
+}
+
+impl Default for CompassDuel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Microgame for CompassDuel {
+    fn name(&self) -> &'static str {
+        "COMPASS DUEL"
+    }
+    fn phone_mode(&self) -> &'static str {
+        "compass"
+    }
+    fn duration_secs(&self) -> f32 {
+        20.0
+    }
+    fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
+        self.navs = players
+            .iter()
+            .map(|p| Navigator {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                rgb: p.color_rgb,
+                heading: 0.0,
+                locked: false,
+                pts: 0,
+            })
+            .collect();
+        self.round_idx = 0;
+        self.round_elapsed = 0.0;
+        self.broadcast_round(outbox);
+    }
+    fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, _outbox: &mut Outbox) {
+        let (_, tgt_deg) = self.current_bearing();
+        let elapsed = self.round_elapsed;
+        let Some(n) = self.navs.iter_mut().find(|n| n.id == *id) else {
+            return;
+        };
+        if let Some(h) = json.get("heading").and_then(|v| v.as_f64()) {
+            n.heading = (h as f32).rem_euclid(360.0);
+        }
+        if !n.locked && json.get("lock").and_then(|v| v.as_bool()) == Some(true) {
+            let err = angle_diff_deg(n.heading, tgt_deg);
+            if err <= 26.0 {
+                n.locked = true;
+                let acc_bonus = ((26.0 - err) * 0.9).round() as i32;
+                let speed_bonus = ((5.0 - elapsed).clamp(0.0, 5.0) * 4.0).round() as i32;
+                n.pts = (n.pts + 26 + acc_bonus + speed_bonus).min(240);
+            }
+        }
+    }
+    fn on_player_leave(&mut self, _id: &PlayerId, _outbox: &mut Outbox) {}
+    fn update(&mut self, dt: f32, outbox: &mut Outbox) -> bool {
+        self.round_elapsed += dt;
+        let all_locked = !self.navs.is_empty() && self.navs.iter().all(|n| n.locked);
+        if self.round_elapsed >= 5.0 || (all_locked && self.round_elapsed >= 1.1) {
+            self.round_idx += 1;
+            if self.round_idx >= self.targets.len() {
+                return true;
+            }
+            self.round_elapsed = 0.0;
+            for n in &mut self.navs {
+                n.locked = false;
+            }
+            self.broadcast_round(outbox);
+        }
+        false
+    }
+    fn on_exit(&mut self, outbox: &mut Outbox) {
+        outbox.broadcast(ServerMsg::wait("Bearings locked! Check the TV."));
+    }
+    fn scores(&self) -> Vec<(PlayerId, i32)> {
+        self.navs.iter().map(|n| (n.id.clone(), n.pts)).collect()
+    }
+    fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
+        let (lbl, tgt_deg) = self.current_bearing();
+        let rad = (tgt_deg - 90.0).to_radians();
+        let mut entities = vec![ArenaEntity {
+            x: 0.5 + rad.cos() * 0.36,
+            y: 0.5 + rad.sin() * 0.36,
+            radius: 0.048,
+            rgb: (0.98, 0.82, 0.14),
+            label: Some("TARGET".to_string()),
+            is_circle: true,
+            border_rgb: Some((1.0, 1.0, 1.0)),
+        }];
+        for n in &self.navs {
+            let nr = (n.heading - 90.0).to_radians();
+            entities.push(ArenaEntity {
+                x: 0.5 + nr.cos() * 0.28,
+                y: 0.5 + nr.sin() * 0.28,
+                radius: 0.032,
+                rgb: if n.locked { (0.20, 0.90, 0.45) } else { n.rgb },
+                label: Some(format!("{} ({})", n.name, n.pts)),
+                is_circle: true,
+                border_rgb: Some((1.0, 1.0, 1.0)),
+            });
+        }
+        TvView {
+            headline: format!("COMPASS DUEL ({}/4): {lbl}", self.round_idx + 1),
+            subtext: format!(
+                "Aim at the golden bearing & tap LOCK! ({:.1}s left)",
+                (5.0 - self.round_elapsed).max(0.0)
+            ),
+            banner_rgb: (0.14, 0.32, 0.46),
+            spotlight: None,
+            entries: Vec::new(),
+            gallery: Vec::new(),
+            arena: Some(TvArena {
+                bg_rgb: (0.05, 0.08, 0.14),
+                ring_radius: Some(0.38),
+                ring_rgb: (0.32, 0.72, 0.96),
+                rects: Vec::new(),
+                entities,
+            }),
+        }
+    }
+}
+
+// ===========================================================================
+// 10. MOTION NINJA (Peak-G Accelerometer Swing / Slash Timing)
+// ===========================================================================
+
+const SLASH_CUES: &[&str] = &[
+    "CHOP DOWN!",
+    "UPPERCUT SLASH!",
+    "WHIP LEFT!",
+    "WHIP RIGHT!",
+];
+
+#[derive(Debug, Clone)]
+struct Ninja {
+    id: PlayerId,
+    name: String,
+    rgb: (f32, f32, f32),
+    slashed: bool,
+    foul_cd: f32,
+    best_g: f32,
+    pts: i32,
+}
+
+pub struct MotionNinja {
+    ninjas: Vec<Ninja>,
+    round_idx: usize,
+    strike_live: bool,
+    phase_timer: f32,
+    strike_elapsed: f32,
+}
+
+impl MotionNinja {
+    pub fn new() -> Self {
+        Self {
+            ninjas: Vec::new(),
+            round_idx: 0,
+            strike_live: false,
+            phase_timer: 1.3,
+            strike_elapsed: 0.0,
+        }
+    }
+
+    fn broadcast_phase(&self, outbox: &mut Outbox) {
+        let cue = SLASH_CUES[self.round_idx % SLASH_CUES.len()];
+        if self.strike_live {
+            outbox.broadcast(ServerMsg::sensor(
+                "motion_slash",
+                format!("NOW!! {cue} (Swing phone or swipe!)"),
+                Some("STRIKE"),
+            ));
+        } else {
+            outbox.broadcast(ServerMsg::sensor(
+                "motion_slash",
+                "HOLD STEADY... Wait for STRIKE!",
+                Some("WAIT"),
+            ));
+        }
+    }
+}
+
+impl Default for MotionNinja {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Microgame for MotionNinja {
+    fn name(&self) -> &'static str {
+        "MOTION NINJA"
+    }
+    fn phone_mode(&self) -> &'static str {
+        "motion_slash"
+    }
+    fn duration_secs(&self) -> f32 {
+        18.0
+    }
+    fn on_enter(&mut self, players: &[PlayerSnapshot], outbox: &mut Outbox) {
+        self.ninjas = players
+            .iter()
+            .map(|p| Ninja {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                rgb: p.color_rgb,
+                slashed: false,
+                foul_cd: 0.0,
+                best_g: 0.0,
+                pts: 0,
+            })
+            .collect();
+        self.round_idx = 0;
+        self.strike_live = false;
+        self.phase_timer = 1.3;
+        self.strike_elapsed = 0.0;
+        self.broadcast_phase(outbox);
+    }
+    fn on_input(&mut self, id: &PlayerId, json: &serde_json::Value, _outbox: &mut Outbox) {
+        let Some(n) = self.ninjas.iter_mut().find(|n| n.id == *id) else {
+            return;
+        };
+        let is_slash = json.get("slash").and_then(|v| v.as_bool()) == Some(true);
+        let g = json
+            .get("g")
+            .and_then(|v| v.as_f64())
+            .map(|v| (v as f32).clamp(0.0, 2.5))
+            .unwrap_or(if is_slash { 1.0 } else { 0.0 });
+        if !is_slash && g < 0.65 {
+            return;
+        }
+        if !self.strike_live {
+            n.foul_cd = 0.85;
+            return;
+        }
+        if n.slashed || n.foul_cd > 0.0 {
+            return;
+        }
+        n.slashed = true;
+        n.best_g = g;
+        let speed = ((3.0 - self.strike_elapsed).clamp(0.0, 3.0) * 6.5).round() as i32;
+        let power = (g.clamp(0.5, 2.0) * 10.0).round() as i32;
+        n.pts = (n.pts + 26 + speed + power).min(240);
+    }
+    fn on_player_leave(&mut self, _id: &PlayerId, _outbox: &mut Outbox) {}
+    fn update(&mut self, dt: f32, outbox: &mut Outbox) -> bool {
+        for n in &mut self.ninjas {
+            n.foul_cd = (n.foul_cd - dt).max(0.0);
+        }
+        self.phase_timer -= dt;
+        if self.strike_live {
+            self.strike_elapsed += dt;
+            let all_slashed = !self.ninjas.is_empty() && self.ninjas.iter().all(|n| n.slashed);
+            if self.phase_timer <= 0.0 || (all_slashed && self.strike_elapsed >= 0.9) {
+                self.round_idx += 1;
+                if self.round_idx >= 4 {
+                    return true;
+                }
+                self.strike_live = false;
+                self.phase_timer = 1.25;
+                self.strike_elapsed = 0.0;
+                for n in &mut self.ninjas {
+                    n.slashed = false;
+                    n.best_g = 0.0;
+                }
+                self.broadcast_phase(outbox);
+            }
+        } else if self.phase_timer <= 0.0 {
+            self.strike_live = true;
+            self.phase_timer = 3.1;
+            self.strike_elapsed = 0.0;
+            self.broadcast_phase(outbox);
+        }
+        false
+    }
+    fn on_exit(&mut self, outbox: &mut Outbox) {
+        outbox.broadcast(ServerMsg::wait("Sheathe your blade! Check the TV."));
+    }
+    fn scores(&self) -> Vec<(PlayerId, i32)> {
+        self.ninjas.iter().map(|n| (n.id.clone(), n.pts)).collect()
+    }
+    fn tv_view(&self, _players: &[PlayerSnapshot]) -> TvView {
+        let cue = SLASH_CUES[self.round_idx % SLASH_CUES.len()];
+        let (spot_text, spot_bg) = if self.strike_live {
+            (format!("STRIKE! {cue}"), (0.86, 0.24, 0.14))
+        } else {
+            ("READY... WAIT FOR CUE!".to_string(), (0.18, 0.20, 0.32))
+        };
+        let entries = self
+            .ninjas
+            .iter()
+            .map(|n| TvEntry {
+                name: n.name.clone(),
+                color_rgb: if n.slashed { (0.20, 0.90, 0.45) } else { n.rgb },
+                status: if n.slashed {
+                    format!("SLASH! {:.1}G ({} pts)", n.best_g, n.pts)
+                } else if n.foul_cd > 0.0 {
+                    format!("EARLY FOUL! ({} pts)", n.pts)
+                } else {
+                    format!("Ready ({} pts)", n.pts)
+                },
+                progress: if n.slashed { 1.0 } else { 0.0 },
+                active: n.slashed,
+                eliminated: n.foul_cd > 0.0,
+            })
+            .collect();
+        TvView {
+            headline: format!("MOTION NINJA  ({}/4)", self.round_idx + 1),
+            subtext: "Hold firm on your phone & swing fast (or swipe) on STRIKE!".to_string(),
+            banner_rgb: (0.48, 0.16, 0.14),
+            spotlight: Some(TvSpotlight {
+                text: spot_text,
+                text_rgb: (1.0, 1.0, 1.0),
+                bg_rgb: spot_bg,
+            }),
+            entries,
+            gallery: Vec::new(),
+            arena: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1411,5 +2230,58 @@ mod tests {
         g.frozen = true;
         g.on_input(&"p1".into(), &json!({"motion": 0.65}), &mut out);
         assert_eq!(g.statues[0].hp, 2);
+    }
+
+    #[test]
+    fn whisper_stealth_loots_when_asleep_and_punishes_noise_when_awake() {
+        let mut g = WhisperStealth::new();
+        let mut out = Outbox::default();
+        g.on_enter(&[snap("p1", "Alice")], &mut out);
+        g.dragon_awake = false;
+        g.on_input(&"p1".into(), &json!({"loot": true}), &mut out);
+        assert_eq!(g.thieves[0].loot, 1);
+        g.dragon_awake = true;
+        g.on_input(&"p1".into(), &json!({"db": 0.72}), &mut out);
+        assert_eq!(g.thieves[0].hp, 2);
+    }
+
+    #[test]
+    fn pitch_hero_catches_note_at_matching_pitch() {
+        let mut g = PitchHero::new();
+        let mut out = Outbox::default();
+        g.on_enter(&[snap("p1", "Alice")], &mut out);
+        g.notes = vec![MusicNote {
+            x: 0.24,
+            y: 0.50,
+            collected_by: HashSet::new(),
+        }];
+        g.on_input(&"p1".into(), &json!({"pitch": 0.50}), &mut out);
+        g.update(0.1, &mut out);
+        assert_eq!(g.singers[0].notes, 1);
+        assert_eq!(g.scores()[0].1, 30);
+    }
+
+    #[test]
+    fn compass_duel_scores_on_accurate_bearing_lock() {
+        let mut g = CompassDuel::new();
+        g.targets = vec![0, 2, 4, 6]; // NORTH 0 deg first
+        let mut out = Outbox::default();
+        g.on_enter(&[snap("p1", "Alice")], &mut out);
+        g.on_input(&"p1".into(), &json!({"heading": 355.0, "lock": true}), &mut out);
+        assert!(g.scores()[0].1 >= 45);
+    }
+
+    #[test]
+    fn motion_ninja_scores_on_live_strike_and_fouls_early() {
+        let mut g = MotionNinja::new();
+        let mut out = Outbox::default();
+        g.on_enter(&[snap("p1", "Alice")], &mut out);
+        g.strike_live = false;
+        g.on_input(&"p1".into(), &json!({"slash": true, "g": 1.2}), &mut out);
+        assert!(g.ninjas[0].foul_cd > 0.0);
+        g.ninjas[0].foul_cd = 0.0;
+        g.strike_live = true;
+        g.on_input(&"p1".into(), &json!({"slash": true, "g": 1.4}), &mut out);
+        assert!(g.scores()[0].1 >= 45);
     }
 }
